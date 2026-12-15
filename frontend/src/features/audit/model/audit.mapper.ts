@@ -1,0 +1,1 @@
+import type {Activity} from '@/shared/models/domain';import type {AuditDto} from './audit.dto';export const mapAuditDto=(dto:AuditDto):Activity=>({id:dto.id,occurredAt:dto.occurred_at,agent:dto.agent as Activity['agent'],description:dto.description,hashShort:dto.hash_short,status:dto.status});

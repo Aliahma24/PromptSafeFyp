@@ -1,0 +1,1 @@
+import {screen} from '@testing-library/react';import {describe,it,expect} from 'vitest';import {ActivityLogPage} from '../ActivityLogPage';import {renderWithProviders} from '@/tests/renderWithProviders';describe('ActivityLogPage',()=>it('renders the activity log',()=>{renderWithProviders(<ActivityLogPage/>);expect(screen.getByText('SHA-256 Activity Log')).toBeInTheDocument()}));

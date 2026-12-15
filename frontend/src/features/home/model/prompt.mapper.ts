@@ -1,0 +1,1 @@
+import type {Approval} from '@/shared/models/domain';import type {PromptApprovalDto} from './prompt.dto';export const mapPromptApprovalDto=(dto:PromptApprovalDto):Approval=>({id:dto.id,title:dto.title,agent:dto.agent as Approval['agent'],riskLevel:dto.risk_level,plainSummary:dto.plain_summary,dryRunSummary:dto.dry_run_summary,rawCommand:dto.raw_command});
