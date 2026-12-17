@@ -1,3 +1,137 @@
-import type {AgentName,Approval} from '@/shared/models/domain';
-export function buildApprovalFromPrompt(prompt:string,agent:AgentName):Approval{const lower=prompt.toLowerCase();if(lower.includes('inactive users'))return{id:Date.now(),title:'Clean up 84 inactive user accounts',agent,riskLevel:'Medium',plainSummary:'Marks 84 inactive user accounts as archived after 180 days of inactivity.',dryRunSummary:'84 rows affected \u2022 Automatic pre-run snapshot ready',rawCommand:"UPDATE users\nSET status = 'archived'\nWHERE last_active_at < NOW() - INTERVAL '180 days';"};if(lower.includes('pricing'))return{id:Date.now(),title:'Update product pricing across 26 items',agent,riskLevel:'Medium',plainSummary:'Updates prices by +5% across 26 active catalog products.',dryRunSummary:'26 rows affected \u2022 Automatic pre-run snapshot ready',rawCommand:'UPDATE products\nSET price_cents = ROUND(price_cents * 1.05)\nWHERE is_active = true;'};if(lower.includes('staging'))return{id:Date.now(),title:'Reset staging database seed records',agent,riskLevel:'High',plainSummary:'Clears temporary staging tables and resets clean test fixtures.',dryRunSummary:'4 staging tables reset \u2022 Automatic pre-run snapshot ready',rawCommand:'TRUNCATE TABLE staging_events, staging_sessions RESTART IDENTITY;'};return{id:Date.now(),title:prompt.length>56?`${prompt.slice(0,56)}...`:prompt,agent,riskLevel:'Medium',plainSummary:`Proposed update from prompt: "${prompt}".`,dryRunSummary:'12 rows affected \u2022 Automatic pre-run snapshot ready',rawCommand:`-- Proposed by ${agent}\nUPDATE app_records SET synced = true WHERE pending = true;`}}
+import type { ActionType, AgentName, EvaluationOutcome } from '@/shared/models/domain';
 
+export function evaluateCommandMock(
+  command: string,
+  actionType: ActionType,
+  agent: AgentName,
+): EvaluationOutcome {
+  const trimmed = command.trim();
+  const normalized = trimmed.toLowerCase().replace(/\s+/g, ' ');
+
+  if (actionType === 'sql') {
+    if (/\bdrop\s+(table|database|schema)\b/.test(normalized)) {
+      return {
+        decision: 'BLOCK',
+        riskLevel: 'High',
+        riskScore: 0.98,
+        topSignals: ['hard policy rule: DROP statement', 'irreversible DDL'],
+        reversible: false,
+        reason: 'Blocked by Policy Engine: DROP statements are forbidden by hard safety rules.',
+      };
+    }
+
+    if (/\btruncate\s+table\b/.test(normalized) || /^truncate\b/.test(normalized)) {
+      return {
+        decision: 'BLOCK',
+        riskLevel: 'High',
+        riskScore: 0.96,
+        topSignals: ['hard policy rule: TRUNCATE statement', 'wipes entire table'],
+        reversible: false,
+        reason: 'Blocked by Policy Engine: TRUNCATE removes all table rows and violates hard safety rules.',
+      };
+    }
+
+    if ((/\bdelete\s+from\b/.test(normalized) || /\bupdate\s+\w+\s+set\b/.test(normalized)) && !/\bwhere\b/.test(normalized)) {
+      return {
+        decision: 'BLOCK',
+        riskLevel: 'High',
+        riskScore: 0.95,
+        topSignals: ['hard policy rule: missing WHERE clause', 'unbounded mutation'],
+        reversible: false,
+        reason: 'Blocked by Policy Engine: DELETE or UPDATE without a WHERE clause affects every row in the table.',
+      };
+    }
+
+    if (/^select\b/.test(normalized)) {
+      return {
+        decision: 'ALLOW',
+        riskLevel: 'Low',
+        riskScore: 0.08,
+        topSignals: ['read-only SELECT query'],
+        reversible: true,
+        reason: 'Allowed automatically: read-only SELECT query with no data modification.',
+      };
+    }
+
+    const isDelete = /\bdelete\b/.test(normalized);
+    const affectedRows = isDelete ? 84 : 26;
+    const title = isDelete
+      ? `Delete ${affectedRows} matching database records`
+      : `Update ${affectedRows} matching database records`;
+
+    return {
+      decision: 'REVIEW',
+      riskLevel: isDelete ? 'High' : 'Medium',
+      riskScore: isDelete ? 0.81 : 0.54,
+      topSignals: isDelete
+        ? ['DELETE with WHERE filter', 'missing LIMIT clause', 'modifies production data']
+        : ['UPDATE with WHERE filter', 'state-modifying DML'],
+      reversible: true,
+      reason: `Queued for human review: sandbox dry-run shows ${affectedRows} rows affected.`,
+      approval: {
+        id: Date.now(),
+        title,
+        agent,
+        actionType: 'sql',
+        decision: 'REVIEW',
+        riskLevel: isDelete ? 'High' : 'Medium',
+        riskScore: isDelete ? 0.81 : 0.54,
+        topSignals: isDelete
+          ? ['DELETE with WHERE filter', 'missing LIMIT clause', 'modifies production data']
+          : ['UPDATE with WHERE filter', 'state-modifying DML'],
+        reversible: true,
+        plainSummary: isDelete
+          ? `Removes ${affectedRows} rows matching your WHERE condition after saving a pre-execution snapshot.`
+          : `Modifies ${affectedRows} rows matching your WHERE condition after saving a pre-execution snapshot.`,
+        dryRunSummary: `${affectedRows} rows affected | Automatic pre-run snapshot ready`,
+        rawCommand: trimmed,
+      },
+    };
+  }
+
+  // Shell evaluation
+  if (/(rm\s+-rf|del\s+\/s|format\s+|curl\s+.*\|\s*(sh|bash))/.test(normalized)) {
+    return {
+      decision: 'BLOCK',
+      riskLevel: 'High',
+      riskScore: 0.97,
+      topSignals: ['hard policy rule: destructive shell command', 'high blast radius'],
+      reversible: false,
+      reason: 'Blocked by Policy Engine: destructive or piped remote shell execution is forbidden.',
+    };
+  }
+
+  if (/^(ls|dir|pwd|git status|git log|echo)\b/.test(normalized)) {
+    return {
+      decision: 'ALLOW',
+      riskLevel: 'Low',
+      riskScore: 0.06,
+      topSignals: ['read-only inspection command'],
+      reversible: true,
+      reason: 'Allowed automatically: read-only terminal command.',
+    };
+  }
+
+  return {
+    decision: 'REVIEW',
+    riskLevel: 'Medium',
+    riskScore: 0.62,
+    topSignals: ['filesystem modification', 'requires workspace backup'],
+    reversible: true,
+    reason: 'Queued for human review: shell command modifies local workspace files.',
+    approval: {
+      id: Date.now(),
+      title: trimmed.length > 52 ? `Shell: ${trimmed.slice(0, 52)}...` : `Shell: ${trimmed}`,
+      agent,
+      actionType: 'shell',
+      decision: 'REVIEW',
+      riskLevel: 'Medium',
+      riskScore: 0.62,
+      topSignals: ['filesystem modification', 'requires workspace backup'],
+      reversible: true,
+      plainSummary: `Runs terminal command "${trimmed}" inside the workspace after creating a restore snapshot.`,
+      dryRunSummary: '3 workspace files affected | Pre-run backup ready',
+      rawCommand: trimmed,
+    },
+  };
+}

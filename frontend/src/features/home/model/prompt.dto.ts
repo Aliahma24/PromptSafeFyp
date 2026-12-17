@@ -1,2 +1,18 @@
-export type PromptDto={text:string;agent:string;runtime_mode:string};
-export type PromptApprovalDto={id:number;title:string;agent:string;risk_level:'Low'|'Medium'|'High';plain_summary:string;dry_run_summary:string;raw_command:string};
+import type { ApprovalDto } from '@/features/approvals/model/approval.dto';
+
+export type EvaluateActionRequestDto = {
+  command: string;
+  action_type: 'sql' | 'shell';
+  agent: string;
+  runtime_mode: string;
+};
+
+export type EvaluateActionResponseDto = {
+  decision: 'ALLOW' | 'REVIEW' | 'BLOCK';
+  risk_level: 'Low' | 'Medium' | 'High';
+  risk_score: number;
+  top_signals: string[];
+  reversible: boolean;
+  reason: string;
+  approval?: ApprovalDto;
+};

@@ -1,73 +1,286 @@
-import { useState } from 'react';
-import { NavLink, Outlet, useLocation } from 'react-router-dom';
+import { useEffect, useId, useState } from 'react';
+import { NavLink, Outlet, useLocation, useNavigate } from 'react-router-dom';
 import { useAppSession } from '../session/AppSessionProvider';
 import { useToast } from '@/shared/hooks/useToast';
+import { env } from '@/core/config/env';
 import { db } from '@/mocks/mockDatabase';
+import { approvalRepository } from '@/features/approvals/model/approval.repository';
+import { snapshotRepository } from '@/features/snapshots/model/snapshot.repository';
+import { liveEventsClient } from '@/core/realtime/liveEventsClient';
 import { ToastStack } from '@/shared/components/ToastStack';
+import { ParticleFieldCanvas } from '@/shared/components/ParticleFieldCanvas';
 import { useDbRefresh } from '@/shared/components/useDbRefresh';
 
 const links = [
-  { to: '/', label: 'Home & Prompt', icon: 'home' },
-  { to: '/approvals', label: 'Approvals', icon: 'approvals' },
-  { to: '/backups', label: 'Backups & Restore', icon: 'backups' },
-  { to: '/activity', label: 'Activity Log', icon: 'activity' },
+  { to: '/', label: 'Overview' },
+  { to: '/approvals', label: 'Approvals' },
+  { to: '/backups', label: 'Backups & Restore' },
+  { to: '/activity', label: 'Activity Log' },
 ];
-const pageTitles: Record<string, string> = {
-  '/': 'Home & Prompt',
-  '/approvals': 'Approvals',
-  '/backups': 'Backups & Restore',
-  '/activity': 'Activity Log',
-};
 
-function NavIcon({ name, active }: { name: string; active: boolean }) {
-  const common = { className: `w-3.5 h-3.5 shrink-0 ${active ? 'text-iceCyan' : ''}`, viewBox: '0 0 24 24', fill: 'none', stroke: 'currentColor', strokeWidth: 1.8 };
-  if (name === 'home') return <svg {...common}><path d="M3 9.5L12 3l9 6.5V20a1 1 0 0 1-1 1h-5v-6H9v6H4a1 1 0 0 1-1-1V9.5z" strokeLinejoin="round" /></svg>;
-  if (name === 'approvals') return <svg {...common}><path d="M9 12l2 2 4-4" strokeLinecap="round" strokeLinejoin="round"/><rect x="3" y="4" width="18" height="16" rx="3" /></svg>;
-  if (name === 'backups') return <svg {...common}><path d="M3 12a9 9 0 1 0 9-9 9.75 9.75 0 0 0-6.74 2.74L3 8" strokeLinecap="round" strokeLinejoin="round"/><path d="M3 3v5h5" strokeLinecap="round" strokeLinejoin="round"/></svg>;
-  return <svg {...common}><path d="M12 22s8-4 8-10V5l-8-3-8 3v7c0 6 8 10 8 10z" /></svg>;
-}
+export function PromptSafeLogoMark({ className = 'w-6 h-6' }: { className?: string }) {
+  const uid = useId().replace(/:/g, '');
+  const clipId = `ps-star-clip-${uid}`;
+  const gRed = `ps-red-${uid}`;
+  const gYellow = `ps-yellow-${uid}`;
+  const gGreen = `ps-green-${uid}`;
+  const gBlue = `ps-blue-${uid}`;
 
-function SidebarBrandHeader({ collapsed, onCollapse, onClose }: { collapsed: boolean; onCollapse: () => void; onClose: () => void }) {
-  return <div className="flex items-center justify-between gap-2">
-    <div className="flex items-center gap-2.5 min-w-0">
-      <div className="w-8 h-8 rounded-lg bg-midnightCard border border-midnightBorderBright flex items-center justify-center shrink-0 text-iceCyan">
-        <svg className="w-4 h-4" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.8"><path d="M12 2L4 6v6c0 5.25 3.4 10.15 8 11.5 4.6-1.35 8-6.25 8-11.5V6l-8-4z"/><circle cx="12" cy="11.5" r="2.5"/></svg>
-      </div>
-      {!collapsed && <div className="min-w-0"><div className="text-sm font-semibold tracking-tight text-iceText leading-none">PromptSafe</div><div className="flex items-center gap-1.5 mt-1.5"><span className="relative flex w-1.5 h-1.5"><span className="ping-dot relative inline-flex rounded-full h-1.5 w-1.5 bg-iceCyan"/></span><span className="text-[11px] text-iceMuted font-medium">MCP Active</span></div></div>}
-    </div>
-    <button type="button" onClick={onCollapse} title="Collapse sidebar" aria-label="Collapse sidebar" className="hidden lg:flex p-1.5 rounded-lg text-iceMuted hover:text-iceText hover:bg-midnightCard border border-transparent hover:border-midnightBorder transition-colors cursor-pointer shrink-0"><svg className={`w-4 h-4 transition-transform duration-200 ${collapsed ? 'rotate-180' : ''}`} viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.8"><path d="M15 18l-6-6 6-6" strokeLinecap="round" strokeLinejoin="round"/></svg></button>
-    <button type="button" onClick={onClose} aria-label="Close sidebar" className="lg:hidden p-1.5 rounded-lg text-iceMuted hover:text-iceText"><svg className="w-4 h-4" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2"><path d="M18 6L6 18M6 6l12 12" strokeLinecap="round"/></svg></button>
-  </div>;
-}
+  const starPath =
+    'M14.3 4.4C15.1 2.2 16.9 2.2 17.7 4.4C19.2 8.7 20.1 11.9 21.6 13.4C23.1 14.9 25.3 15.1 27.6 14.3C29.8 15.1 29.8 16.9 27.6 17.7C23.3 19.2 20.1 20.1 18.6 21.6C17.1 23.1 16.9 25.3 17.7 27.6C16.9 29.8 15.1 29.8 14.3 27.6C12.8 23.3 11.9 20.1 10.4 18.6C8.9 17.1 6.7 16.9 4.4 17.7C2.2 16.9 2.2 15.1 4.4 14.3C8.7 12.8 11.9 11.9 13.4 10.4C14.9 8.9 15.1 6.7 14.3 4.4Z';
 
-function SidebarNavItem({ to, label, icon, collapsed, closeMobile }: { to: string; label: string; icon: string; collapsed: boolean; closeMobile: () => void }) {
-  const location = useLocation();
-  return <NavLink to={to} title={label} onClick={closeMobile} className={({ isActive }) => `w-full flex items-center justify-between px-3 py-2.5 rounded-lg text-xs font-medium border transition-all ${isActive ? 'bg-midnightElevated border-midnightBorderBright text-iceText' : 'text-iceMuted hover:text-iceText hover:bg-midnightCard border-transparent'}`}>
-    {({ isActive }) => <><span className="flex items-center gap-2.5 min-w-0"><NavIcon name={icon} active={isActive}/>{!collapsed && <span className="truncate">{label}</span>}</span>{!collapsed && to === '/approvals' && db.approvals.length > 0 && <span className="px-2 py-0.5 rounded-full bg-iceCyan text-midnightBg font-mono text-[10px] font-semibold">{db.approvals.length}</span>}{!collapsed && to === '/backups' && <span className="font-mono text-[10px] text-iceMuted">{db.snapshots.length}</span>}{collapsed && location.pathname === to && <span className="sr-only">Current page</span>}</>}
-  </NavLink>;
+  return (
+    <svg className={className} viewBox="0 0 32 32" fill="none" aria-hidden="true">
+      <defs>
+        <clipPath id={clipId}>
+          <path d={starPath} />
+        </clipPath>
+        <radialGradient id={gRed} cx="21" cy="7" r="14" gradientUnits="userSpaceOnUse">
+          <stop offset="0%" stopColor="#FA4D3D" stopOpacity="1" />
+          <stop offset="58%" stopColor="#F96332" stopOpacity="0.65" />
+          <stop offset="100%" stopColor="#FA4D3D" stopOpacity="0" />
+        </radialGradient>
+        <radialGradient id={gYellow} cx="13" cy="5" r="12" gradientUnits="userSpaceOnUse">
+          <stop offset="0%" stopColor="#FACC15" stopOpacity="0.98" />
+          <stop offset="55%" stopColor="#FBBC05" stopOpacity="0.55" />
+          <stop offset="100%" stopColor="#FBBC05" stopOpacity="0" />
+        </radialGradient>
+        <radialGradient id={gGreen} cx="6" cy="16" r="13.5" gradientUnits="userSpaceOnUse">
+          <stop offset="0%" stopColor="#34A853" stopOpacity="0.98" />
+          <stop offset="55%" stopColor="#4ADE80" stopOpacity="0.6" />
+          <stop offset="100%" stopColor="#34A853" stopOpacity="0" />
+        </radialGradient>
+        <radialGradient id={gBlue} cx="19" cy="24" r="17" gradientUnits="userSpaceOnUse">
+          <stop offset="0%" stopColor="#2563EB" stopOpacity="1" />
+          <stop offset="65%" stopColor="#4285F4" stopOpacity="0.82" />
+          <stop offset="100%" stopColor="#60A5FA" stopOpacity="0" />
+        </radialGradient>
+      </defs>
+      <g clipPath={`url(#${clipId})`}>
+        <rect x="0" y="0" width="32" height="32" fill="#3B82F6" />
+        <rect x="0" y="0" width="32" height="32" fill={`url(#${gGreen})`} />
+        <rect x="0" y="0" width="32" height="32" fill={`url(#${gRed})`} />
+        <rect x="0" y="0" width="32" height="32" fill={`url(#${gYellow})`} />
+        <rect x="0" y="0" width="32" height="32" fill={`url(#${gBlue})`} />
+      </g>
+    </svg>
+  );
 }
 
 export function AppLayout() {
-  useDbRefresh();
-  const [collapsed, setCollapsed] = useState(false);
+  const refresh = useDbRefresh();
   const [mobileOpen, setMobileOpen] = useState(false);
-  const { agent, runtime, toggleRuntime } = useAppSession();
+  const [bannerOpen, setBannerOpen] = useState(true);
+  const [counts, setCounts] = useState(() => ({
+    approvals: env.useMocks ? db.approvals.length : 0,
+    snapshots: env.useMocks ? db.snapshots.length : 0,
+  }));
+  const { runtime, toggleRuntime } = useAppSession();
   const { show } = useToast();
   const location = useLocation();
-  const runtimeLabel = runtime === 'docker_postgres' ? 'Docker + PostgreSQL' : 'Local SQLite Fallback';
+  const navigate = useNavigate();
+
+  useEffect(() => {
+    const disconnect = liveEventsClient.connect();
+    return () => disconnect();
+  }, []);
+
+  useEffect(() => {
+    let active = true;
+    void Promise.all([approvalRepository.list(), snapshotRepository.list()])
+      .then(([approvals, snapshots]) => {
+        if (active) {
+          setCounts({ approvals: approvals.length, snapshots: snapshots.length });
+        }
+      })
+      .catch(() => {
+        /* keep previous counts if backend is temporarily unreachable */
+      });
+    return () => {
+      active = false;
+    };
+  }, [refresh]);
+
+  const runtimeLabel =
+    runtime === 'docker_postgres' ? 'Docker + PostgreSQL' : 'Local SQLite';
   const switchRuntime = () => {
     toggleRuntime();
-    show(`Switched sandbox target to ${runtime === 'docker_postgres' ? 'Local SQLite Fallback' : 'Docker + PostgreSQL'}`);
+    show(
+      `Switched sandbox target to ${
+        runtime === 'docker_postgres' ? 'Local SQLite Fallback' : 'Docker + PostgreSQL'
+      }`,
+    );
   };
 
-  return <div className="min-h-screen flex">
-    <div onClick={() => setMobileOpen(false)} className={`fixed inset-0 bg-midnightBg/80 z-40 lg:hidden ${mobileOpen ? '' : 'hidden'}`} />
-    <aside className={`fixed lg:sticky top-0 left-0 z-50 h-screen ${collapsed ? 'w-[72px]' : 'w-[236px]'} shrink-0 bg-midnightPanel border-r border-midnightBorder flex flex-col justify-between transition-all duration-300 ease-out ${mobileOpen ? 'translate-x-0' : '-translate-x-full lg:translate-x-0'}`}>
-      <div className="p-4 space-y-7"><SidebarBrandHeader collapsed={collapsed} onCollapse={() => setCollapsed(v => !v)} onClose={() => setMobileOpen(false)}/>
-        <nav className="space-y-1.5" aria-label="Workspace Navigation">{!collapsed && <div className="px-2.5 pb-1 text-[10px] font-mono uppercase tracking-widest text-iceMuted">Workspace</div>}{links.map(link => <SidebarNavItem key={link.to} {...link} collapsed={collapsed} closeMobile={() => setMobileOpen(false)}/>)}</nav>
-      </div>
-      <div className="p-3.5 border-t border-midnightBorder space-y-2"><div className="sidebar-label px-1 text-[10px] font-mono uppercase tracking-wider text-iceMuted">{collapsed ? 'Sandbox' : 'Sandbox & DB Target'}</div><button type="button" onClick={switchRuntime} title="Switch between Docker + PostgreSQL and Local SQLite Fallback" className="w-full flex items-center justify-between px-3 py-2.5 rounded-lg bg-midnightCard border border-midnightBorder hover:border-midnightBorderBright text-xs text-iceText transition-colors cursor-pointer"><span className="flex items-center gap-2 min-w-0"><span className="w-1.5 h-1.5 rounded-full bg-iceCyan shrink-0"/>{!collapsed && <span className="truncate font-medium">{runtimeLabel}</span>}</span>{!collapsed && <svg className="w-3.5 h-3.5 text-iceMuted shrink-0" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2"><path d="M7 16V4m0 0L3 8m4-4l4 4m6 0v12m0 0l4-4m-4 4l-4-4" strokeLinecap="round" strokeLinejoin="round"/></svg>}</button></div>
-    </aside>
-    <div className="flex-1 flex flex-col min-w-0"><header className="sticky top-0 z-30 h-14 px-5 sm:px-8 bg-midnightBg border-b border-midnightBorder flex items-center justify-between"><div className="flex items-center gap-3"><button type="button" onClick={() => setMobileOpen(true)} aria-label="Open menu" className="lg:hidden p-2 rounded-lg bg-midnightCard border border-midnightBorder text-iceText"><svg className="w-4 h-4" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2"><path d="M4 6h16M4 12h16M4 18h16" strokeLinecap="round"/></svg></button><h1 className="text-xs sm:text-sm font-medium text-iceText">{pageTitles[location.pathname] ?? 'Home & Prompt'}</h1></div><div className="flex items-center gap-2.5 text-xs"><span className="hidden md:inline-block px-2.5 py-1 rounded-md bg-midnightPanel border border-midnightBorder font-mono text-[11px] text-iceMuted">{runtimeLabel}</span><span className="text-iceMuted hidden sm:inline">Agent:</span><span className="px-2.5 py-1 rounded-md bg-midnightCard border border-midnightBorder text-iceCyanBright font-medium">{agent}</span></div></header><main className="flex-1 max-w-5xl w-full mx-auto px-5 sm:px-8 py-8"><Outlet/></main><ToastStack/></div>
-  </div>;
+  const isHome = location.pathname === '/';
+
+  return (
+    <div className="min-h-screen bg-white text-iceText relative flex flex-col">
+      {!isHome && (
+        <div className="fixed inset-0 z-0 pointer-events-none">
+          <ParticleFieldCanvas mode="ambient" className="w-full h-full" />
+        </div>
+      )}
+
+      {/* Top Navigation Bar (Antigravity Style) */}
+      <header className="sticky top-0 z-40 bg-white/90 backdrop-blur-md border-b border-midnightBorder">
+        <div className="max-w-7xl mx-auto px-4 sm:px-6 h-16 flex items-center justify-between gap-4">
+          <div className="flex items-center gap-8">
+            <NavLink
+              to="/"
+              className="flex items-center gap-2.5 text-[16px] font-semibold tracking-[-0.02em] text-iceText"
+            >
+              <PromptSafeLogoMark className="w-6 h-6" />
+              <span>PromptSafe</span>
+            </NavLink>
+
+            <nav className="hidden md:flex items-center gap-1" aria-label="Workspace Navigation">
+              {links.map((link) => (
+                <NavLink
+                  key={link.to}
+                  to={link.to}
+                  end={link.to === '/'}
+                  className={({ isActive }) =>
+                    `px-3.5 py-2 rounded-full text-[13.5px] transition-colors flex items-center gap-1.5 ${
+                      isActive
+                        ? 'text-iceText font-semibold bg-midnightPanel'
+                        : 'text-iceMuted font-medium hover:text-iceText hover:bg-midnightPanel/60'
+                    }`
+                  }
+                >
+                  <span>{link.label}</span>
+                  {link.to === '/approvals' && counts.approvals > 0 && (
+                    <span className="px-1.5 py-0.2 rounded-full bg-[#111318] text-white font-mono text-[10px] font-semibold leading-4">
+                      {counts.approvals}
+                    </span>
+                  )}
+                  {link.to === '/backups' && counts.snapshots > 0 && (
+                    <span className="font-mono text-[11px] text-iceMuted">
+                      {counts.snapshots}
+                    </span>
+                  )}
+                </NavLink>
+              ))}
+            </nav>
+          </div>
+
+          <div className="flex items-center gap-2.5">
+            <button
+              type="button"
+              onClick={switchRuntime}
+              title="Switch between Docker + PostgreSQL and Local SQLite Fallback"
+              className="hidden sm:inline-flex items-center gap-2 px-4 py-2 rounded-full bg-[#F1F3F4] hover:bg-[#E8EAED] text-[13px] font-medium text-iceText transition-colors"
+            >
+              <span className="relative flex w-1.5 h-1.5">
+                <span className="ping-dot relative inline-flex rounded-full h-1.5 w-1.5 bg-iceCyan" />
+              </span>
+              <span>{runtimeLabel}</span>
+            </button>
+
+            <button
+              type="button"
+              onClick={() => navigate('/approvals')}
+              className="btn-solid px-4 py-2 text-[13px] inline-flex items-center gap-2"
+            >
+              <span>{env.useMocks ? 'MCP Demo' : 'MCP Live'}</span>
+              {counts.approvals > 0 && (
+                <span className="px-1.5 py-0.2 rounded-full bg-white/20 text-white font-mono text-[10px]">
+                  {counts.approvals}
+                </span>
+              )}
+            </button>
+
+            <button
+              type="button"
+              onClick={() => setMobileOpen((v) => !v)}
+              aria-label="Toggle navigation menu"
+              className="md:hidden p-2 rounded-full bg-[#F1F3F4] text-iceText"
+            >
+              <svg className="w-4 h-4" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2">
+                {mobileOpen ? (
+                  <path d="M18 6L6 18M6 6l12 12" strokeLinecap="round" />
+                ) : (
+                  <path d="M4 6h16M4 12h16M4 18h16" strokeLinecap="round" />
+                )}
+              </svg>
+            </button>
+          </div>
+        </div>
+
+        {/* Slim Announcement Bar (Antigravity Style) */}
+        {bannerOpen && (
+          <div className="border-t border-midnightBorder bg-[#F8F9FA] px-4 py-2">
+            <div className="max-w-7xl mx-auto flex items-center justify-center gap-2.5 text-xs text-iceText relative pr-7">
+              <span className="px-2 py-0.5 rounded-full bg-[#111318] text-white font-semibold text-[10px] tracking-wide">
+                MCP
+              </span>
+              <span className="text-iceMuted sm:text-iceText truncate">
+                Pre-execution safety layer for Antigravity, Cursor, and Claude Code with offline ML risk scoring
+              </span>
+              <button
+                type="button"
+                onClick={() => navigate('/approvals')}
+                className="hidden sm:inline-flex items-center gap-1 font-semibold text-iceText hover:text-iceCyan transition-colors shrink-0"
+              >
+                <span>Review queue &rarr;</span>
+              </button>
+              <button
+                type="button"
+                onClick={() => setBannerOpen(false)}
+                aria-label="Dismiss announcement"
+                className="absolute right-0 p-1 text-iceMuted hover:text-iceText"
+              >
+                &times;
+              </button>
+            </div>
+          </div>
+        )}
+
+        {/* Mobile Nav Drawer */}
+        {mobileOpen && (
+          <div className="md:hidden border-t border-midnightBorder bg-white px-4 py-3 space-y-1.5">
+            {links.map((link) => (
+              <NavLink
+                key={link.to}
+                to={link.to}
+                end={link.to === '/'}
+                onClick={() => setMobileOpen(false)}
+                className={({ isActive }) =>
+                  `block px-4 py-2.5 rounded-xl text-sm font-medium ${
+                    isActive
+                      ? 'bg-midnightPanel text-iceText font-semibold'
+                      : 'text-iceMuted hover:bg-midnightPanel/60'
+                  }`
+                }
+              >
+                {link.label}
+              </NavLink>
+            ))}
+            <button
+              type="button"
+              onClick={() => {
+                switchRuntime();
+                setMobileOpen(false);
+              }}
+              className="w-full text-left px-4 py-2.5 rounded-xl text-sm font-medium text-iceText bg-[#F1F3F4]"
+            >
+              Sandbox: {runtimeLabel}
+            </button>
+          </div>
+        )}
+      </header>
+
+      <main className="flex-1 relative z-10 w-full">
+        {isHome ? (
+          <Outlet />
+        ) : (
+          <div className="max-w-5xl mx-auto px-4 sm:px-8 py-10">
+            <Outlet />
+          </div>
+        )}
+      </main>
+
+      <ToastStack />
+    </div>
+  );
 }
