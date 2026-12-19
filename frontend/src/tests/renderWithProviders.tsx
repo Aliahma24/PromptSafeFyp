@@ -1,1 +1,0 @@
-import {render} from '@testing-library/react';import {AppProviders} from '@/app/AppProviders';import type {ReactNode} from 'react';export const renderWithProviders=(ui:ReactNode)=>render(<AppProviders>{ui}</AppProviders>);

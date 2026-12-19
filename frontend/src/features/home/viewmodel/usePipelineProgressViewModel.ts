@@ -1,1 +1,0 @@
-import {useState} from 'react';export type PipelineStage='idle'|'intercepted'|'dry_run'|'queued';export function usePipelineProgressViewModel(){const[stage,setStage]=useState<PipelineStage>('idle');return{stage,setStage,reset:()=>setStage('idle')}}

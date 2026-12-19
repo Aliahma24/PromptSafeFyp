@@ -1,1 +1,0 @@
-import type {Snapshot} from '@/shared/models/domain';import type {SnapshotDto} from './snapshot.dto';export const mapSnapshotDto=(dto:SnapshotDto):Snapshot=>({id:dto.id,title:dto.title,target:dto.target,createdAt:dto.created_at,detail:dto.detail,restored:dto.restored});

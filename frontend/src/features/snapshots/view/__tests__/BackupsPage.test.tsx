@@ -1,1 +1,0 @@
-import {screen} from '@testing-library/react';import {describe,it,expect} from 'vitest';import {BackupsPage} from '../BackupsPage';import {renderWithProviders} from '@/tests/renderWithProviders';describe('BackupsPage',()=>it('renders seeded snapshots',()=>{renderWithProviders(<BackupsPage/>);expect(screen.getByText('Users Table Snapshot')).toBeInTheDocument()}));

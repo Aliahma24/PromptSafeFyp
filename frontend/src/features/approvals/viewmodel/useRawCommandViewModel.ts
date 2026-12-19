@@ -1,1 +1,0 @@
-import {useState} from 'react';export function useRawCommandViewModel(){const[expanded,setExpanded]=useState<number[]>([]);const toggle=(id:number)=>setExpanded(v=>v.includes(id)?v.filter(x=>x!==id):[...v,id]);return{expanded,toggle}}
