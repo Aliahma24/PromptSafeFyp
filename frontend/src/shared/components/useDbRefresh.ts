@@ -1,0 +1,1 @@
+import {useEffect,useState} from 'react';import {liveEventBus} from '@/core/realtime/liveEventBus';export function useDbRefresh(){const[n,setN]=useState(0);useEffect(()=>{const unsubscribe=liveEventBus.subscribe(()=>setN(v=>v+1));return()=>{unsubscribe()}},[]);return n}
