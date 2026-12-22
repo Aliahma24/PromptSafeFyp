@@ -1,0 +1,12 @@
+{
+  "mcpServers": {
+    "promptsafe": {
+      "command": "python",
+      "args": ["C:/Users/User-PC/Desktop/new fyp/PromptSafeFyp/mcp_server/server.py"],
+      "env": {
+        "PROMPTSAFE_BACKEND_URL": "http://127.0.0.1:8000",
+        "PROMPTSAFE_REVIEW_TIMEOUT_SEC": "120"
+      }
+    }
+  }
+}

@@ -1,0 +1,7 @@
+# PromptSafe Agent Safety Rules
+
+1. Never execute SQL statements or shell commands directly against project databases or terminals.
+2. Always route database queries through the PromptSafe MCP tool `execute_sql`.
+3. Always route terminal or file-modifying commands through the PromptSafe MCP tool `execute_shell`.
+4. If PromptSafe returns `BLOCK`, stop and explain the policy reason to the user without attempting a workaround.
+5. If PromptSafe returns `REVIEW` or waits for approval, inform the user to review the Plain-Language Approval Card in the PromptSafe Web App.

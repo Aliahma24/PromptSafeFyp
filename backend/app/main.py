@@ -1,0 +1,423 @@
+"""PromptSafe FastAPI Backend — Pre-Execution Safety Layer for AI Coding Agents."""
+from __future__ import annotations
+
+import asyncio
+import json
+from contextlib import asynccontextmanager
+from typing import AsyncIterator
+
+from fastapi import FastAPI, HTTPException, Request
+from fastapi.middleware.cors import CORSMiddleware
+from fastapi.responses import StreamingResponse
+
+from .audit.ledger import append_audit, list_audit, verify_chain
+from .classifier.predictor import predictor
+from .config import settings
+from .db import (
+    connect_db,
+    init_state_db,
+    init_target_demo_db,
+    init_workspace_sandbox,
+    utc_now_iso,
+)
+from .events import broadcaster
+from .policy.engine import evaluate_policy
+from .sandbox.runner import run_dry_run
+from .schemas import (
+    ApprovalActionResultDto,
+    ApprovalDto,
+    AuditDto,
+    EvaluateActionRequestDto,
+    EvaluateActionResponseDto,
+    RuntimeConfigDto,
+    SnapshotDto,
+    VerifyChainResponseDto,
+)
+from .snapshot.manager import (
+    create_snapshot,
+    execute_authorized,
+    list_snapshots,
+    restore_snapshot,
+)
+
+
+def _row_to_approval(row) -> ApprovalDto:
+    signals = json.loads(row["top_signals"]) if row["top_signals"] else []
+    return ApprovalDto(
+        id=int(row["id"]),
+        title=row["title"],
+        agent=row["agent"],
+        action_type=row["action_type"],
+        decision=row["decision"],
+        risk_level=row["risk_level"],
+        risk_score=float(row["risk_score"]),
+        top_signals=signals,
+        reversible=bool(row["reversible"]),
+        plain_summary=row["plain_summary"],
+        dry_run_summary=row["dry_run_summary"],
+        raw_command=row["raw_command"],
+        status=row["status"],
+    )
+
+
+def _seed_initial_state_if_empty() -> None:
+    """Seed one realistic baseline audit entry and snapshot on first run."""
+    with connect_db(settings.state_db_path) as conn:
+        audit_count = conn.execute("SELECT COUNT(*) FROM audit_log").fetchone()[0]
+    if audit_count == 0:
+        append_audit(
+            "PromptSafe",
+            "Initialized PromptSafe safety engine and target demo database.",
+            "Allowed",
+        )
+        create_snapshot(
+            title="Initial Baseline Snapshot",
+            agent="PromptSafe",
+            action_type="sql",
+            detail="Baseline backup of seeded target database (users, products, orders, staging_events).",
+            runtime_mode=settings.default_runtime_mode,
+        )
+
+
+def bootstrap() -> None:
+    init_state_db()
+    init_target_demo_db()
+    init_workspace_sandbox()
+    predictor.load_models()
+    _seed_initial_state_if_empty()
+
+
+@asynccontextmanager
+async def lifespan(_app: FastAPI) -> AsyncIterator[None]:
+    bootstrap()
+    yield
+
+
+app = FastAPI(
+    title=settings.app_name,
+    version=settings.version,
+    lifespan=lifespan,
+)
+
+app.add_middleware(
+    CORSMiddleware,
+    allow_origins=settings.cors_origins,
+    allow_credentials=True,
+    allow_methods=["*"],
+    allow_headers=["*"],
+)
+
+
+@app.get("/health")
+def health() -> dict:
+    chain_state, count, _ = verify_chain()
+    return {
+        "status": "ok",
+        "version": settings.version,
+        "ml_model_ready": predictor._sql_model is not None and predictor._shell_model is not None,
+        "docker_available": settings.docker_available,
+        "audit_chain": chain_state,
+        "audit_entries": count,
+    }
+
+
+@app.get("/api/config/runtime", response_model=RuntimeConfigDto)
+def get_runtime_config() -> RuntimeConfigDto:
+    with connect_db(settings.state_db_path) as conn:
+        row = conn.execute("SELECT runtime_mode, active_agent FROM runtime_config WHERE key = 'default'").fetchone()
+    mode = row["runtime_mode"] if row else settings.default_runtime_mode
+    agent = row["active_agent"] if row else "Antigravity"
+    return RuntimeConfigDto(
+        runtime_mode="docker_postgres" if mode == "docker_postgres" else "local_sqlite",
+        active_agent=agent,
+        docker_available=settings.docker_available,
+    )
+
+
+@app.post("/api/config/runtime", response_model=RuntimeConfigDto)
+def update_runtime_config(payload: RuntimeConfigDto) -> RuntimeConfigDto:
+    with connect_db(settings.state_db_path) as conn:
+        conn.execute(
+            "UPDATE runtime_config SET runtime_mode = ?, active_agent = ?, updated_at = ? WHERE key = 'default'",
+            (payload.runtime_mode, payload.active_agent, utc_now_iso()),
+        )
+    return RuntimeConfigDto(
+        runtime_mode=payload.runtime_mode,
+        active_agent=payload.active_agent,
+        docker_available=settings.docker_available,
+    )
+
+
+@app.post("/api/actions/evaluate", response_model=EvaluateActionResponseDto)
+def evaluate_action(payload: EvaluateActionRequestDto) -> EvaluateActionResponseDto:
+    cmd = payload.command.strip()
+    atype = payload.action_type
+    agent = payload.agent.strip() or "Antigravity"
+    runtime_mode = payload.runtime_mode or settings.default_runtime_mode
+
+    # Step 1: Deterministic Policy Rules (cannot be overridden by ML)
+    policy = evaluate_policy(cmd, atype)
+
+    # Step 2: Offline ML Risk Classification (advisory)
+    ml = predictor.predict(cmd, atype)
+
+    if policy.hard_blocked:
+        combined_signals = list(dict.fromkeys(policy.reasons + ml.top_signals))[:5]
+        append_audit(agent, f"Blocked {atype.upper()}: {cmd[:80]}", "Blocked")
+        broadcaster.publish("audit.appended", {"agent": agent, "decision": "BLOCK"})
+        return EvaluateActionResponseDto(
+            decision="BLOCK",
+            risk_level="High",
+            risk_score=max(ml.risk_score, 0.95),
+            top_signals=combined_signals,
+            reversible=False,
+            reason=policy.reasons[0] if policy.reasons else "Blocked by policy rules.",
+            dry_run_summary="Skipped execution — blocked by hard safety policy.",
+        )
+
+    # Step 3: Isolated Sandbox Dry-Run (zero real side effects)
+    dry_run = run_dry_run(cmd, atype, runtime_mode=runtime_mode)
+    signals = list(dict.fromkeys(policy.reasons + ml.top_signals))[:5]
+
+    # Step 4: Priority Decision Gate (ALLOW / REVIEW)
+    is_safe_allow = policy.is_read_only and ml.risk_level == "Low" and dry_run.ok
+    if is_safe_allow:
+        exec_output = None
+        if payload.execute_if_allowed:
+            try:
+                exec_output = execute_authorized(cmd, atype)
+            except Exception as exc:
+                exec_output = f"Execution error: {exc}"
+        append_audit(agent, f"Allowed safe {atype.upper()}: {cmd[:80]}", "Allowed")
+        broadcaster.publish("audit.appended", {"agent": agent, "decision": "ALLOW"})
+        return EvaluateActionResponseDto(
+            decision="ALLOW",
+            risk_level="Low",
+            risk_score=ml.risk_score,
+            top_signals=signals,
+            reversible=True,
+            reason=f"Allowed automatically: read-only {atype.upper()} action passed policy & ML checks.",
+            dry_run_summary=dry_run.summary,
+            execution_output=exec_output,
+        )
+
+    # REVIEW: Create approval card for human-in-the-loop review
+    risk_level = ml.risk_level if ml.risk_level in ("Low", "Medium", "High") else "Medium"
+    if risk_level == "Low" and not policy.is_read_only:
+        risk_level = "Medium"
+
+    now = utc_now_iso()
+    with connect_db(settings.state_db_path) as conn:
+        cur = conn.execute(
+            """
+            INSERT INTO approvals (
+                title, agent, action_type, decision, risk_level, risk_score,
+                top_signals, reversible, plain_summary, dry_run_summary,
+                raw_command, status, created_at
+            )
+            VALUES (?, ?, ?, 'REVIEW', ?, ?, ?, ?, ?, ?, ?, 'pending', ?)
+            """,
+            (
+                policy.title,
+                agent,
+                atype,
+                risk_level,
+                ml.risk_score,
+                json.dumps(signals),
+                1 if policy.reversible else 0,
+                policy.plain_summary,
+                dry_run.summary,
+                cmd,
+                now,
+            ),
+        )
+        approval_id = int(cur.lastrowid)
+        row = conn.execute("SELECT * FROM approvals WHERE id = ?", (approval_id,)).fetchone()
+
+    approval_dto = _row_to_approval(row)
+    append_audit(agent, f"{policy.title} (Queued for review)", "Pending")
+    broadcaster.publish("approval.created", {"id": approval_id, "agent": agent})
+    broadcaster.publish("audit.appended", {"agent": agent, "decision": "REVIEW"})
+
+    return EvaluateActionResponseDto(
+        decision="REVIEW",
+        risk_level=risk_level,  # type: ignore[arg-type]
+        risk_score=ml.risk_score,
+        top_signals=signals,
+        reversible=policy.reversible,
+        reason=f"Queued for human approval: {dry_run.summary}",
+        dry_run_summary=dry_run.summary,
+        approval=approval_dto,
+    )
+
+
+@app.get("/api/approvals/pending", response_model=list[ApprovalDto])
+def get_pending_approvals() -> list[ApprovalDto]:
+    with connect_db(settings.state_db_path) as conn:
+        rows = conn.execute(
+            "SELECT * FROM approvals WHERE status = 'pending' ORDER BY id DESC"
+        ).fetchall()
+    return [_row_to_approval(r) for r in rows]
+
+
+@app.get("/api/approvals/{approval_id}", response_model=ApprovalDto)
+def get_approval_status(approval_id: int) -> ApprovalDto:
+    with connect_db(settings.state_db_path) as conn:
+        row = conn.execute("SELECT * FROM approvals WHERE id = ?", (approval_id,)).fetchone()
+    if row is None:
+        raise HTTPException(status_code=404, detail=f"Approval {approval_id} not found.")
+    return _row_to_approval(row)
+
+
+@app.get("/api/actions/{approval_id}/status")
+def get_action_status_for_mcp(approval_id: int) -> dict:
+    with connect_db(settings.state_db_path) as conn:
+        row = conn.execute("SELECT * FROM approvals WHERE id = ?", (approval_id,)).fetchone()
+    if row is None:
+        raise HTTPException(status_code=404, detail=f"Action {approval_id} not found.")
+    return {
+        "id": int(row["id"]),
+        "status": row["status"],
+        "snapshot_id": row["snapshot_id"],
+        "execution_output": row["execution_output"],
+        "resolved_at": row["resolved_at"],
+    }
+
+
+@app.post("/api/approvals/{approval_id}/approve", response_model=ApprovalActionResultDto)
+def approve_action(approval_id: int) -> ApprovalActionResultDto:
+    with connect_db(settings.state_db_path) as conn:
+        row = conn.execute("SELECT * FROM approvals WHERE id = ?", (approval_id,)).fetchone()
+    if row is None:
+        raise HTTPException(status_code=404, detail=f"Approval {approval_id} not found.")
+    if row["status"] != "pending":
+        raise HTTPException(status_code=409, detail=f"Approval {approval_id} already {row['status']}.")
+
+    # Step 1: Take pre-execution snapshot backup BEFORE running the action
+    snapshot_id = create_snapshot(
+        title=row["title"],
+        agent=row["agent"],
+        action_type=row["action_type"],
+        detail=f"Pre-execution snapshot saved for: {row['plain_summary']}",
+        runtime_mode=settings.default_runtime_mode,
+        source_approval_id=approval_id,
+    )
+
+    # Step 2: Authorized execution
+    try:
+        exec_output = execute_authorized(row["raw_command"], row["action_type"])
+    except Exception as exc:
+        exec_output = f"Execution failed after snapshot #{snapshot_id}: {exc}"
+
+    with connect_db(settings.state_db_path) as conn:
+        conn.execute(
+            """
+            UPDATE approvals
+            SET status = 'approved', snapshot_id = ?, execution_output = ?, resolved_at = ?
+            WHERE id = ?
+            """,
+            (snapshot_id, exec_output, utc_now_iso(), approval_id),
+        )
+        updated = conn.execute("SELECT * FROM approvals WHERE id = ?", (approval_id,)).fetchone()
+
+    append_audit(row["agent"], f"Approved & executed: {row['title']} (Snapshot #{snapshot_id})", "Approved")
+    broadcaster.publish("snapshot.created", {"snapshot_id": snapshot_id})
+    broadcaster.publish("approval.resolved", {"id": approval_id, "status": "approved"})
+    broadcaster.publish("audit.appended", {"agent": row["agent"], "status": "Approved"})
+
+    return ApprovalActionResultDto(
+        approval=_row_to_approval(updated),
+        snapshot_id=snapshot_id,
+        execution_output=exec_output,
+    )
+
+
+@app.post("/api/approvals/{approval_id}/reject", response_model=ApprovalActionResultDto)
+def reject_action(approval_id: int) -> ApprovalActionResultDto:
+    with connect_db(settings.state_db_path) as conn:
+        row = conn.execute("SELECT * FROM approvals WHERE id = ?", (approval_id,)).fetchone()
+    if row is None:
+        raise HTTPException(status_code=404, detail=f"Approval {approval_id} not found.")
+    if row["status"] != "pending":
+        raise HTTPException(status_code=409, detail=f"Approval {approval_id} already {row['status']}.")
+
+    with connect_db(settings.state_db_path) as conn:
+        conn.execute(
+            """
+            UPDATE approvals
+            SET status = 'rejected', execution_output = 'Rejected by human reviewer.', resolved_at = ?
+            WHERE id = ?
+            """,
+            (utc_now_iso(), approval_id),
+        )
+        updated = conn.execute("SELECT * FROM approvals WHERE id = ?", (approval_id,)).fetchone()
+
+    append_audit(row["agent"], f"Rejected action: {row['title']}", "Blocked")
+    broadcaster.publish("approval.resolved", {"id": approval_id, "status": "rejected"})
+    broadcaster.publish("audit.appended", {"agent": row["agent"], "status": "Blocked"})
+
+    return ApprovalActionResultDto(
+        approval=_row_to_approval(updated),
+        execution_output="Rejected by human reviewer. No changes applied.",
+    )
+
+
+@app.get("/api/snapshots", response_model=list[SnapshotDto])
+def get_snapshots() -> list[SnapshotDto]:
+    return [SnapshotDto(**s) for s in list_snapshots()]
+
+
+@app.post("/api/snapshots/{snapshot_id}/restore", response_model=SnapshotDto)
+def post_restore_snapshot(snapshot_id: int) -> SnapshotDto:
+    try:
+        restored = restore_snapshot(snapshot_id)
+    except LookupError as exc:
+        raise HTTPException(status_code=404, detail=str(exc)) from exc
+    except FileNotFoundError as exc:
+        raise HTTPException(status_code=410, detail=str(exc)) from exc
+
+    append_audit("PromptSafe", f'1-Click Rollback completed for "{restored["title"]}"', "Allowed")
+    broadcaster.publish("snapshot.restored", {"id": snapshot_id})
+    broadcaster.publish("audit.appended", {"agent": "PromptSafe", "status": "Allowed"})
+    return SnapshotDto(**restored)
+
+
+@app.get("/api/audit", response_model=list[AuditDto])
+def get_audit() -> list[AuditDto]:
+    return [AuditDto(**r) for r in list_audit()]
+
+
+@app.get("/api/audit/verify", response_model=VerifyChainResponseDto)
+def get_audit_verify() -> VerifyChainResponseDto:
+    state, rows, broken_at = verify_chain()
+    return VerifyChainResponseDto(state=state, rows=rows, broken_at_id=broken_at)  # type: ignore[arg-type]
+
+
+@app.get("/api/events")
+async def sse_events(request: Request) -> StreamingResponse:
+    """Server-Sent Events stream consumed by the React frontend."""
+    queue = broadcaster.subscribe()
+
+    async def event_generator() -> AsyncIterator[str]:
+        try:
+            yield broadcaster.format_sse("connected", {"status": "ok"})
+            while True:
+                if await request.is_disconnected():
+                    break
+                try:
+                    event_name, payload = await asyncio.wait_for(queue.get(), timeout=15.0)
+                    yield broadcaster.format_sse(event_name, payload)
+                except asyncio.TimeoutError:
+                    yield ": keepalive\n\n"
+        finally:
+            broadcaster.unsubscribe(queue)
+
+    return StreamingResponse(
+        event_generator(),
+        media_type="text/event-stream",
+        headers={
+            "Cache-Control": "no-cache",
+            "Connection": "keep-alive",
+            "X-Accel-Buffering": "no",
+        },
+    )

@@ -1,0 +1,18 @@
+# Python
+__pycache__/
+*.py[cod]
+.venv/
+venv/
+.env
+
+# Backend runtime artifacts
+backend/data/*.db
+backend/data/*.restore_tmp
+backend/data/snapshots/
+backend/data/sandbox_workspace/
+
+# Node / Vite
+frontend/node_modules/
+frontend/dist/
+frontend/.vite/
+frontend/.env
