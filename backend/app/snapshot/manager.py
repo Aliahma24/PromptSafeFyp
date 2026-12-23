@@ -10,6 +10,7 @@ from pathlib import Path
 
 from ..config import settings
 from ..db import connect_db, utc_now_iso
+from ..sandbox.runner import run_shell_command
 
 
 def _create_db_snapshot(snapshot_dir: Path, target_db: Path) -> Path:
@@ -127,14 +128,7 @@ def execute_authorized(command: str, action_type: str, runtime_mode: str = "loca
     """Execute an ALLOWed or human-approved command against the real target."""
     if action_type == "shell":
         settings.workspace_dir.mkdir(parents=True, exist_ok=True)
-        proc = subprocess.run(
-            command,
-            shell=True,
-            cwd=str(settings.workspace_dir),
-            capture_output=True,
-            text=True,
-            timeout=15,
-        )
+        proc = run_shell_command(command, cwd=settings.workspace_dir, timeout=15)
         out = ((proc.stdout or "") + (proc.stderr or "")).strip()
         if proc.returncode != 0:
             return f"Exit code {proc.returncode}: {out}"

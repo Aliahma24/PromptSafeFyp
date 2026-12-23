@@ -169,6 +169,28 @@ class TestPromptSafeBackend(unittest.TestCase):
         self.assertEqual(h["status"], "ok")
         self.assertTrue(h["ml_model_ready"])
 
+    def test_07_powershell_execution_in_sandbox(self) -> None:
+        allow_ps = evaluate_action(
+            EvaluateActionRequestDto(
+                command="Get-ChildItem",
+                action_type="shell",
+                agent="Antigravity",
+                execute_if_allowed=True,
+            )
+        )
+        self.assertEqual(allow_ps.decision, "ALLOW")
+        self.assertIn("notes.txt", allow_ps.execution_output or "")
+
+        rev_ps = evaluate_action(
+            EvaluateActionRequestDto(
+                command="Copy-Item notes.txt notes_ps_copy.txt",
+                action_type="shell",
+                agent="Antigravity",
+            )
+        )
+        self.assertEqual(rev_ps.decision, "REVIEW")
+        self.assertIn("+1 created", rev_ps.dry_run_summary)
+
 
 if __name__ == "__main__":
     unittest.main(verbosity=2)

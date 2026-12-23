@@ -12,6 +12,8 @@ Docker mode readiness and falls back cleanly if no PostgreSQL container DSN is c
 from __future__ import annotations
 
 import hashlib
+import os
+import re
 import shutil
 import sqlite3
 import subprocess
@@ -20,6 +22,34 @@ from dataclasses import dataclass
 from pathlib import Path
 
 from ..config import settings
+
+_PS_CMDLET_RE = re.compile(
+    r"(?:^|[;|&\s])(?:Get|Set|New|Remove|Copy|Move|Clear|Rename|Test|Select|Where|ForEach|Out|Write|Compress|Expand|Invoke|Start|Stop|Restart|Format)-[A-Za-z]+\b",
+    re.IGNORECASE,
+)
+
+
+def run_shell_command(command: str, cwd: Path, timeout: int = 8) -> subprocess.CompletedProcess[str]:
+    """Run shell command, auto-dispatching PowerShell cmdlets to powershell.exe on Windows."""
+    if os.name == "nt" and _PS_CMDLET_RE.search(command):
+        ps_exe = shutil.which("pwsh") or shutil.which("powershell")
+        if ps_exe:
+            return subprocess.run(
+                [ps_exe, "-NoProfile", "-NonInteractive", "-Command", command],
+                shell=False,
+                cwd=str(cwd),
+                capture_output=True,
+                text=True,
+                timeout=timeout,
+            )
+    return subprocess.run(
+        command,
+        shell=True,
+        cwd=str(cwd),
+        capture_output=True,
+        text=True,
+        timeout=timeout,
+    )
 
 
 @dataclass
@@ -174,14 +204,7 @@ def dry_run_shell(command: str, runtime_mode: str = "local_sqlite", workspace_di
         before = _hash_dir(clone)
 
         try:
-            proc = subprocess.run(
-                command,
-                shell=True,
-                cwd=str(clone),
-                capture_output=True,
-                text=True,
-                timeout=8,
-            )
+            proc = run_shell_command(command, cwd=clone, timeout=8)
             after = _hash_dir(clone)
             created = sorted(k for k in after if k not in before)
             deleted = sorted(k for k in before if k not in after)
