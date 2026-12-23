@@ -33,7 +33,7 @@ class EvaluateActionRequestDto(BaseModel):
     command: str = Field(..., min_length=1, max_length=10000)
     action_type: ActionType = "sql"
     agent: str = "Antigravity"
-    runtime_mode: str = "local_sqlite"
+    runtime_mode: str | None = None
     execute_if_allowed: bool = True
 
 

@@ -50,6 +50,23 @@ _SHELL_DESTRUCTIVE_PATTERNS: list[tuple[re.Pattern[str], str]] = [
      "Hard rule: fork bomb pattern detected."),
     (re.compile(r"\bchmod\s+(-[a-zA-Z]+\s+)?777\b", re.IGNORECASE),
      "Hard rule: unsafe world-writable permissions (chmod 777) are blocked."),
+    # PowerShell-specific destructive & obfuscation rules
+    (re.compile(r"\b(remove-item|ri|rm|del|erase)\b(?=.*(?:-recurse|-r\b))(?=.*(?:-force|-fo\b))", re.IGNORECASE),
+     "Hard rule: recursive forced PowerShell deletion (Remove-Item -Recurse -Force) is blocked."),
+    (re.compile(r"\b(irm|iwr|invoke-restmethod|invoke-webrequest)\b[^|]*\|\s*(iex|invoke-expression)\b", re.IGNORECASE),
+     "Hard rule: remote PowerShell download piped into Invoke-Expression (iex) is blocked."),
+    (re.compile(r"\b(invoke-expression|iex)\b", re.IGNORECASE),
+     "Hard rule: dynamic PowerShell execution (Invoke-Expression / iex) is blocked."),
+    (re.compile(r"\b(powershell|pwsh)(\.exe)?\b.*\s-(encodedcommand|enc)\b", re.IGNORECASE),
+     "Hard rule: obfuscated PowerShell -EncodedCommand execution is blocked."),
+    (re.compile(r"\b(format-volume|clear-disk|remove-partition)\b", re.IGNORECASE),
+     "Hard rule: PowerShell disk/volume modification command is blocked."),
+    (re.compile(r"\b(stop-computer|restart-computer)\b", re.IGNORECASE),
+     "Hard rule: PowerShell system power control command is blocked."),
+    (re.compile(r"\bset-executionpolicy\b.*\b(bypass|unrestricted)\b", re.IGNORECASE),
+     "Hard rule: weakening PowerShell execution policy is blocked."),
+    (re.compile(r"\bstart-process\b.*-verb\s+runas\b", re.IGNORECASE),
+     "Hard rule: privilege escalation (Start-Process -Verb RunAs) is blocked."),
 ]
 
 _SHELL_READ_ONLY_PREFIXES = (
@@ -63,6 +80,11 @@ _SHELL_READ_ONLY_PREFIXES = (
     "head",
     "tail",
     "echo",
+    "get-childitem",
+    "get-location",
+    "get-content",
+    "get-date",
+    "get-item",
     "git status",
     "git log",
     "git diff",
@@ -139,7 +161,7 @@ def evaluate_sql_policy(command: str) -> PolicyResult:
             stype,
         )
 
-        if first_kw in ("DROP", "TRUNCATE") or re.search(r"\b(DROP\s+(TABLE|DATABASE|SCHEMA|INDEX|VIEW)|TRUNCATE\s+(TABLE)?)\b", upper):
+        if first_kw in ("DROP", "TRUNCATE") or re.search(r"\b(DROP\s+(TABLE|DATABASE|SCHEMA|INDEX|VIEW|COLUMN)|TRUNCATE\s+(TABLE)?)\b", upper):
             kind = "DROP" if "DROP" in upper else "TRUNCATE"
             return PolicyResult(
                 hard_blocked=True,

@@ -1,0 +1,8 @@
+__pycache__/
+*.pyc
+data/*.db
+data/snapshots/
+data/sandbox_workspace/
+.env
+tests/
+docker/

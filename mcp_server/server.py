@@ -82,17 +82,20 @@ def _http_json(method: str, path: str, body: dict[str, Any] | None = None) -> di
 
 
 def _evaluate_and_wait(command: str, action_type: str, agent: str) -> tuple[bool, str]:
+    payload: dict[str, Any] = {
+        "command": command,
+        "action_type": action_type,
+        "agent": agent,
+        "execute_if_allowed": True,
+    }
+    env_mode = os.getenv("PROMPTSAFE_RUNTIME_MODE", "").strip()
+    if env_mode:
+        payload["runtime_mode"] = env_mode
     try:
         res = _http_json(
             "POST",
             "/api/actions/evaluate",
-            {
-                "command": command,
-                "action_type": action_type,
-                "agent": agent,
-                "runtime_mode": os.getenv("PROMPTSAFE_RUNTIME_MODE", "local_sqlite"),
-                "execute_if_allowed": True,
-            },
+            payload,
         )
     except urllib.error.URLError as exc:
         return True, (

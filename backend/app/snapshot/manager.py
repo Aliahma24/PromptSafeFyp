@@ -35,6 +35,63 @@ def _create_workspace_snapshot(snapshot_dir: Path, workspace_dir: Path) -> Path:
     return zip_path
 
 
+def _create_postgres_snapshot(snapshot_dir: Path) -> Path | None:
+    """Create a real pg_dump SQL snapshot using local pg_dump (cloud DSN) or Docker exec."""
+    if not settings.postgres_dsn:
+        return None
+    snapshot_dir.mkdir(parents=True, exist_ok=True)
+    ts = int(time.time() * 1000)
+    dump_file = snapshot_dir / f"pg_snapshot_{ts}.sql"
+
+    commands: list[list[str]] = []
+    if shutil.which("pg_dump"):
+        commands.append(["pg_dump", "--clean", "--if-exists", settings.postgres_dsn])
+    if settings.docker_available:
+        commands.append([
+            "docker",
+            "exec",
+            settings.postgres_container,
+            "pg_dump",
+            "-U",
+            settings.postgres_user,
+            "-d",
+            settings.postgres_db,
+            "--clean",
+            "--if-exists",
+        ])
+
+    for cmd in commands:
+        try:
+            proc = subprocess.run(cmd, capture_output=True, text=True, timeout=25)
+            if proc.returncode == 0 and proc.stdout.strip():
+                dump_file.write_text(proc.stdout, encoding="utf-8")
+                return dump_file
+        except Exception:
+            continue
+    return None
+
+
+def _execute_postgres(command: str) -> str:
+    import psycopg
+    from psycopg.rows import dict_row
+
+    with psycopg.connect(
+        settings.postgres_dsn,
+        autocommit=True,
+        connect_timeout=5,
+        row_factory=dict_row,
+    ) as conn:
+        stripped = command.strip()
+        lower = stripped.lower()
+        with conn.cursor() as cur:
+            cur.execute(stripped)
+            if lower.startswith(("select", "with", "show", "explain")):
+                rows = cur.fetchmany(50)
+                return "\n".join(str(r) for r in rows) if rows else "(0 rows)"
+            affected = max(0, cur.rowcount if cur.rowcount is not None and cur.rowcount >= 0 else 0)
+            return f"Executed on PostgreSQL (docker_postgres). Rows affected: {affected}."
+
+
 def create_snapshot(
     title: str,
     agent: str,
@@ -47,9 +104,13 @@ def create_snapshot(
         backup_path = _create_workspace_snapshot(settings.snapshot_dir, settings.workspace_dir)
         target_label = f"Workspace | {agent}"
     else:
-        backup_path = _create_db_snapshot(settings.snapshot_dir, settings.target_db_path)
-        db_name = "PostgreSQL" if runtime_mode == "docker_postgres" else "SQLite"
-        target_label = f"{db_name} | {agent}"
+        pg_dump = _create_postgres_snapshot(settings.snapshot_dir) if runtime_mode == "docker_postgres" else None
+        if pg_dump is not None:
+            backup_path = pg_dump
+            target_label = f"PostgreSQL (Docker) | {agent}"
+        else:
+            backup_path = _create_db_snapshot(settings.snapshot_dir, settings.target_db_path)
+            target_label = f"SQLite | {agent}"
 
     with connect_db(settings.state_db_path) as conn:
         cur = conn.execute(
@@ -62,7 +123,7 @@ def create_snapshot(
         return int(cur.lastrowid)
 
 
-def execute_authorized(command: str, action_type: str) -> str:
+def execute_authorized(command: str, action_type: str, runtime_mode: str = "local_sqlite") -> str:
     """Execute an ALLOWed or human-approved command against the real target."""
     if action_type == "shell":
         settings.workspace_dir.mkdir(parents=True, exist_ok=True)
@@ -79,7 +140,10 @@ def execute_authorized(command: str, action_type: str) -> str:
             return f"Exit code {proc.returncode}: {out}"
         return out or "Command executed successfully."
 
-    # SQL execution on target database
+    if runtime_mode == "docker_postgres" and settings.postgres_dsn:
+        return _execute_postgres(command)
+
+    # SQL execution on target SQLite database
     with connect_db(settings.target_db_path) as conn:
         stripped = command.strip()
         lower = stripped.lower()
@@ -140,6 +204,33 @@ def restore_snapshot(snapshot_id: int) -> dict:
             settings.workspace_dir.mkdir(parents=True, exist_ok=True)
             with zipfile.ZipFile(backup_path, "r") as zf:
                 zf.extractall(settings.workspace_dir)
+        elif backup_path.suffix.lower() == ".sql":
+            sql_dump = backup_path.read_text(encoding="utf-8")
+            if shutil.which("psql") and settings.postgres_dsn:
+                restore_cmd = ["psql", "-v", "ON_ERROR_STOP=1", settings.postgres_dsn]
+            else:
+                restore_cmd = [
+                    "docker",
+                    "exec",
+                    "-i",
+                    settings.postgres_container,
+                    "psql",
+                    "-v",
+                    "ON_ERROR_STOP=1",
+                    "-U",
+                    settings.postgres_user,
+                    "-d",
+                    settings.postgres_db,
+                ]
+            proc = subprocess.run(
+                restore_cmd,
+                input=sql_dump,
+                capture_output=True,
+                text=True,
+                timeout=30,
+            )
+            if proc.returncode != 0:
+                raise RuntimeError(f"PostgreSQL restore failed: {proc.stderr.strip()[:300]}")
         else:
             # Replace target SQLite DB with saved pre-execution snapshot
             # Close any lingering temp connections safely via file copy

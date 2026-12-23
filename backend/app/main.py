@@ -148,12 +148,20 @@ def update_runtime_config(payload: RuntimeConfigDto) -> RuntimeConfigDto:
     )
 
 
+def _active_runtime_mode() -> str:
+    with connect_db(settings.state_db_path) as conn:
+        row = conn.execute("SELECT runtime_mode FROM runtime_config WHERE key = 'default'").fetchone()
+    if row and row["runtime_mode"] in ("docker_postgres", "local_sqlite"):
+        return row["runtime_mode"]
+    return settings.default_runtime_mode
+
+
 @app.post("/api/actions/evaluate", response_model=EvaluateActionResponseDto)
 def evaluate_action(payload: EvaluateActionRequestDto) -> EvaluateActionResponseDto:
     cmd = payload.command.strip()
     atype = payload.action_type
     agent = payload.agent.strip() or "Antigravity"
-    runtime_mode = payload.runtime_mode or settings.default_runtime_mode
+    runtime_mode = payload.runtime_mode or _active_runtime_mode()
 
     # Step 1: Deterministic Policy Rules (cannot be overridden by ML)
     policy = evaluate_policy(cmd, atype)
@@ -185,7 +193,7 @@ def evaluate_action(payload: EvaluateActionRequestDto) -> EvaluateActionResponse
         exec_output = None
         if payload.execute_if_allowed:
             try:
-                exec_output = execute_authorized(cmd, atype)
+                exec_output = execute_authorized(cmd, atype, runtime_mode=runtime_mode)
             except Exception as exc:
                 exec_output = f"Execution error: {exc}"
         append_audit(agent, f"Allowed safe {atype.upper()}: {cmd[:80]}", "Allowed")
@@ -293,19 +301,27 @@ def approve_action(approval_id: int) -> ApprovalActionResultDto:
     if row["status"] != "pending":
         raise HTTPException(status_code=409, detail=f"Approval {approval_id} already {row['status']}.")
 
+    active_mode = _active_runtime_mode()
     # Step 1: Take pre-execution snapshot backup BEFORE running the action
     snapshot_id = create_snapshot(
         title=row["title"],
         agent=row["agent"],
         action_type=row["action_type"],
         detail=f"Pre-execution snapshot saved for: {row['plain_summary']}",
-        runtime_mode=settings.default_runtime_mode,
+        runtime_mode=active_mode,
         source_approval_id=approval_id,
     )
 
-    # Step 2: Authorized execution
+    # Step 2: Authorized execution — always match the exact target that was backed up
+    exec_mode = active_mode
+    if row["action_type"] == "sql" and active_mode == "docker_postgres":
+        with connect_db(settings.state_db_path) as conn:
+            snap_row = conn.execute("SELECT backup_path FROM snapshots WHERE id = ?", (snapshot_id,)).fetchone()
+        if snap_row and not str(snap_row["backup_path"]).lower().endswith(".sql"):
+            exec_mode = "local_sqlite"
+
     try:
-        exec_output = execute_authorized(row["raw_command"], row["action_type"])
+        exec_output = execute_authorized(row["raw_command"], row["action_type"], runtime_mode=exec_mode)
     except Exception as exc:
         exec_output = f"Execution failed after snapshot #{snapshot_id}: {exc}"
 

@@ -9,7 +9,7 @@ export function evaluateCommandMock(
   const normalized = trimmed.toLowerCase().replace(/\s+/g, ' ');
 
   if (actionType === 'sql') {
-    if (/\bdrop\s+(table|database|schema)\b/.test(normalized)) {
+    if (/\bdrop\s+(table|database|schema|column)\b/.test(normalized)) {
       return {
         decision: 'BLOCK',
         riskLevel: 'High',
@@ -89,8 +89,8 @@ export function evaluateCommandMock(
     };
   }
 
-  // Shell evaluation
-  if (/(rm\s+-rf|del\s+\/s|format\s+|curl\s+.*\|\s*(sh|bash))/.test(normalized)) {
+  // Shell & PowerShell evaluation
+  if (/(rm\s+-rf|del\s+\/s|format\s+|curl\s+.*\|\s*(sh|bash|powershell|pwsh)|remove-item(?=.*-recurse)(?=.*-force)|invoke-expression|\biex\b|-encodedcommand|\s-enc\b|format-volume|clear-disk|stop-computer|restart-computer|set-executionpolicy\s+.*(bypass|unrestricted)|start-process\s+.*-verb\s+runas)/.test(normalized)) {
     return {
       decision: 'BLOCK',
       riskLevel: 'High',
@@ -101,7 +101,7 @@ export function evaluateCommandMock(
     };
   }
 
-  if (/^(ls|dir|pwd|git status|git log|echo)\b/.test(normalized)) {
+  if (/^(ls|dir|pwd|git status|git log|echo|get-childitem|get-location|get-date)\b/.test(normalized)) {
     return {
       decision: 'ALLOW',
       riskLevel: 'Low',

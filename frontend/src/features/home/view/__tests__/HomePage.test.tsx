@@ -14,6 +14,7 @@ describe('HomePage', () => {
   it('hard-blocks DROP, TRUNCATE, and DELETE without WHERE in simulator policy checks', () => {
     expect(evaluateCommandMock('TRUNCATE TABLE staging_events;', 'sql', 'Antigravity').decision).toBe('BLOCK');
     expect(evaluateCommandMock('DROP TABLE users;', 'sql', 'Cursor').decision).toBe('BLOCK');
+    expect(evaluateCommandMock('ALTER TABLE users DROP COLUMN email;', 'sql', 'Cursor').decision).toBe('BLOCK');
     expect(evaluateCommandMock('DELETE FROM orders;', 'sql', 'Cursor').decision).toBe('BLOCK');
     expect(evaluateCommandMock('SELECT * FROM users LIMIT 10;', 'sql', 'Antigravity').decision).toBe('ALLOW');
     expect(

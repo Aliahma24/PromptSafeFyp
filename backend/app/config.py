@@ -40,6 +40,9 @@ class Settings:
             "PROMPTSAFE_RUNTIME_MODE", "local_sqlite"
         )
         self.postgres_dsn: str | None = os.getenv("PROMPTSAFE_POSTGRES_DSN") or None
+        self.postgres_container: str = os.getenv("PROMPTSAFE_POSTGRES_CONTAINER", "promptsafe-postgres")
+        self.postgres_user: str = os.getenv("PROMPTSAFE_POSTGRES_USER", "promptsafe")
+        self.postgres_db: str = os.getenv("PROMPTSAFE_POSTGRES_DB", "promptsafe_target")
         self.docker_image: str = os.getenv("PROMPTSAFE_DOCKER_IMAGE", "postgres:16-alpine")
         self.review_timeout_sec: int = int(
             os.getenv("PROMPTSAFE_REVIEW_TIMEOUT_SEC", "120")
