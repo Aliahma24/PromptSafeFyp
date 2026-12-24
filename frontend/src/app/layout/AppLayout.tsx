@@ -1,6 +1,7 @@
 import { useEffect, useId, useState } from 'react';
 import { NavLink, Outlet, useLocation, useNavigate } from 'react-router-dom';
 import { useAppSession } from '../session/AppSessionProvider';
+import { useAuth } from '@/features/auth/AuthContext';
 import { useToast } from '@/shared/hooks/useToast';
 import { env } from '@/core/config/env';
 import { db } from '@/mocks/mockDatabase';
@@ -76,9 +77,22 @@ export function AppLayout() {
     snapshots: env.useMocks ? db.snapshots.length : 0,
   }));
   const { runtime, toggleRuntime } = useAppSession();
+  const { user, isAuthenticated, logout } = useAuth();
   const { show } = useToast();
   const location = useLocation();
   const navigate = useNavigate();
+
+  const initials = (user?.full_name || user?.email || 'U')
+    .split(/\s+/)
+    .slice(0, 2)
+    .map((p) => p[0]?.toUpperCase() || '')
+    .join('');
+
+  const handleLogout = () => {
+    logout();
+    show('Signed out of PromptSafe.');
+    navigate('/');
+  };
 
   useEffect(() => {
     const disconnect = liveEventsClient.connect();
@@ -86,6 +100,7 @@ export function AppLayout() {
   }, []);
 
   useEffect(() => {
+    if (!isAuthenticated) return;
     let active = true;
     void Promise.all([approvalRepository.list(), snapshotRepository.list()])
       .then(([approvals, snapshots]) => {
@@ -99,7 +114,7 @@ export function AppLayout() {
     return () => {
       active = false;
     };
-  }, [refresh]);
+  }, [refresh, isAuthenticated]);
 
   const runtimeLabel =
     runtime === 'docker_postgres' ? 'Docker + PostgreSQL' : 'Local SQLite';
@@ -134,61 +149,100 @@ export function AppLayout() {
               <span>PromptSafe</span>
             </NavLink>
 
-            <nav className="hidden md:flex items-center gap-1" aria-label="Workspace Navigation">
-              {links.map((link) => (
-                <NavLink
-                  key={link.to}
-                  to={link.to}
-                  end={link.to === '/'}
-                  className={({ isActive }) =>
-                    `px-3.5 py-2 rounded-full text-[13.5px] transition-colors flex items-center gap-1.5 ${
-                      isActive
-                        ? 'text-iceText font-semibold bg-midnightPanel'
-                        : 'text-iceMuted font-medium hover:text-iceText hover:bg-midnightPanel/60'
-                    }`
-                  }
-                >
-                  <span>{link.label}</span>
-                  {link.to === '/approvals' && counts.approvals > 0 && (
-                    <span className="px-1.5 py-0.2 rounded-full bg-[#111318] text-white font-mono text-[10px] font-semibold leading-4">
-                      {counts.approvals}
-                    </span>
-                  )}
-                  {link.to === '/backups' && counts.snapshots > 0 && (
-                    <span className="font-mono text-[11px] text-iceMuted">
-                      {counts.snapshots}
-                    </span>
-                  )}
-                </NavLink>
-              ))}
-            </nav>
+            {isAuthenticated && (
+              <nav className="hidden md:flex items-center gap-1" aria-label="Workspace Navigation">
+                {links.map((link) => (
+                  <NavLink
+                    key={link.to}
+                    to={link.to}
+                    end={link.to === '/'}
+                    className={({ isActive }) =>
+                      `px-3.5 py-2 rounded-full text-[13.5px] transition-colors flex items-center gap-1.5 ${
+                        isActive
+                          ? 'text-iceText font-semibold bg-midnightPanel'
+                          : 'text-iceMuted font-medium hover:text-iceText hover:bg-midnightPanel/60'
+                      }`
+                    }
+                  >
+                    <span>{link.label}</span>
+                    {link.to === '/approvals' && counts.approvals > 0 && (
+                      <span className="px-1.5 py-0.2 rounded-full bg-[#111318] text-white font-mono text-[10px] font-semibold leading-4">
+                        {counts.approvals}
+                      </span>
+                    )}
+                    {link.to === '/backups' && counts.snapshots > 0 && (
+                      <span className="font-mono text-[11px] text-iceMuted">
+                        {counts.snapshots}
+                      </span>
+                    )}
+                  </NavLink>
+                ))}
+              </nav>
+            )}
           </div>
 
           <div className="flex items-center gap-2.5">
-            <button
-              type="button"
-              onClick={switchRuntime}
-              title="Switch between Docker + PostgreSQL and Local SQLite Fallback"
-              className="hidden sm:inline-flex items-center gap-2 px-4 py-2 rounded-full bg-[#F1F3F4] hover:bg-[#E8EAED] text-[13px] font-medium text-iceText transition-colors"
-            >
-              <span className="relative flex w-1.5 h-1.5">
-                <span className="ping-dot relative inline-flex rounded-full h-1.5 w-1.5 bg-iceCyan" />
-              </span>
-              <span>{runtimeLabel}</span>
-            </button>
+            {isAuthenticated ? (
+              <>
+                <button
+                  type="button"
+                  onClick={switchRuntime}
+                  title="Switch between Docker + PostgreSQL and Local SQLite Fallback"
+                  className="hidden sm:inline-flex items-center gap-2 px-4 py-2 rounded-full bg-[#F1F3F4] hover:bg-[#E8EAED] text-[13px] font-medium text-iceText transition-colors"
+                >
+                  <span className="relative flex w-1.5 h-1.5">
+                    <span className="ping-dot relative inline-flex rounded-full h-1.5 w-1.5 bg-iceCyan" />
+                  </span>
+                  <span>{runtimeLabel}</span>
+                </button>
 
-            <button
-              type="button"
-              onClick={() => navigate('/approvals')}
-              className="btn-solid px-4 py-2 text-[13px] inline-flex items-center gap-2"
-            >
-              <span>{env.useMocks ? 'MCP Demo' : 'MCP Live'}</span>
-              {counts.approvals > 0 && (
-                <span className="px-1.5 py-0.2 rounded-full bg-white/20 text-white font-mono text-[10px]">
-                  {counts.approvals}
-                </span>
-              )}
-            </button>
+                <button
+                  type="button"
+                  onClick={() => navigate('/approvals')}
+                  className="hidden lg:inline-flex btn-solid px-4 py-2 text-[13px] items-center gap-2"
+                >
+                  <span>{env.useMocks ? 'MCP Demo' : 'MCP Live'}</span>
+                  {counts.approvals > 0 && (
+                    <span className="px-1.5 py-0.2 rounded-full bg-white/20 text-white font-mono text-[10px]">
+                      {counts.approvals}
+                    </span>
+                  )}
+                </button>
+
+                <div className="hidden sm:flex items-center gap-2 pl-2 border-l border-midnightBorder">
+                  <span
+                    title={user?.email}
+                    className="w-8 h-8 rounded-full bg-[#111318] text-white text-xs font-semibold flex items-center justify-center"
+                  >
+                    {initials}
+                  </span>
+                  <button
+                    type="button"
+                    onClick={handleLogout}
+                    className="px-3 py-1.5 rounded-full text-xs font-medium text-iceMuted hover:text-[#111318] hover:bg-midnightPanel transition-colors"
+                  >
+                    Sign out
+                  </button>
+                </div>
+              </>
+            ) : (
+              <>
+                <button
+                  type="button"
+                  onClick={() => navigate('/login')}
+                  className="btn-outline px-4 py-2 text-[13px]"
+                >
+                  Sign In
+                </button>
+                <button
+                  type="button"
+                  onClick={() => navigate('/signup')}
+                  className="btn-solid px-4 py-2 text-[13px]"
+                >
+                  Create Account
+                </button>
+              </>
+            )}
 
             <button
               type="button"
@@ -239,33 +293,70 @@ export function AppLayout() {
         {/* Mobile Nav Drawer */}
         {mobileOpen && (
           <div className="md:hidden border-t border-midnightBorder bg-white px-4 py-3 space-y-1.5">
-            {links.map((link) => (
-              <NavLink
-                key={link.to}
-                to={link.to}
-                end={link.to === '/'}
-                onClick={() => setMobileOpen(false)}
-                className={({ isActive }) =>
-                  `block px-4 py-2.5 rounded-xl text-sm font-medium ${
-                    isActive
-                      ? 'bg-midnightPanel text-iceText font-semibold'
-                      : 'text-iceMuted hover:bg-midnightPanel/60'
-                  }`
-                }
-              >
-                {link.label}
-              </NavLink>
-            ))}
-            <button
-              type="button"
-              onClick={() => {
-                switchRuntime();
-                setMobileOpen(false);
-              }}
-              className="w-full text-left px-4 py-2.5 rounded-xl text-sm font-medium text-iceText bg-[#F1F3F4]"
-            >
-              Sandbox: {runtimeLabel}
-            </button>
+            {isAuthenticated ? (
+              <>
+                {links.map((link) => (
+                  <NavLink
+                    key={link.to}
+                    to={link.to}
+                    end={link.to === '/'}
+                    onClick={() => setMobileOpen(false)}
+                    className={({ isActive }) =>
+                      `block px-4 py-2.5 rounded-xl text-sm font-medium ${
+                        isActive
+                          ? 'bg-midnightPanel text-iceText font-semibold'
+                          : 'text-iceMuted hover:bg-midnightPanel/60'
+                      }`
+                    }
+                  >
+                    {link.label}
+                  </NavLink>
+                ))}
+                <button
+                  type="button"
+                  onClick={() => {
+                    switchRuntime();
+                    setMobileOpen(false);
+                  }}
+                  className="w-full text-left px-4 py-2.5 rounded-xl text-sm font-medium text-iceText bg-[#F1F3F4]"
+                >
+                  Sandbox: {runtimeLabel}
+                </button>
+                <button
+                  type="button"
+                  onClick={() => {
+                    handleLogout();
+                    setMobileOpen(false);
+                  }}
+                  className="w-full text-left px-4 py-2.5 rounded-xl text-sm font-medium text-red-600 hover:bg-red-50"
+                >
+                  Sign out ({user?.email})
+                </button>
+              </>
+            ) : (
+              <>
+                <button
+                  type="button"
+                  onClick={() => {
+                    navigate('/login');
+                    setMobileOpen(false);
+                  }}
+                  className="w-full text-left px-4 py-2.5 rounded-xl text-sm font-medium text-iceText hover:bg-midnightPanel"
+                >
+                  Sign In
+                </button>
+                <button
+                  type="button"
+                  onClick={() => {
+                    navigate('/signup');
+                    setMobileOpen(false);
+                  }}
+                  className="w-full text-left px-4 py-2.5 rounded-xl text-sm font-semibold bg-[#111318] text-white"
+                >
+                  Create Account
+                </button>
+              </>
+            )}
           </div>
         )}
       </header>

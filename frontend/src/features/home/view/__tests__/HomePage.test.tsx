@@ -17,6 +17,13 @@ describe('HomePage', () => {
     expect(screen.getAllByText(/\/mcp/).length).toBeGreaterThanOrEqual(1);
   });
 
+  it('shows Create Account and Sign In CTAs when logged out', () => {
+    renderWithProviders(<HomePage />, { authenticated: false });
+    expect(screen.getAllByRole('button', { name: /Create Account/i }).length).toBeGreaterThanOrEqual(1);
+    expect(screen.getAllByRole('button', { name: /Sign In/i }).length).toBeGreaterThanOrEqual(1);
+    expect(screen.queryByText('SQL & Shell Command Simulator')).not.toBeInTheDocument();
+  });
+
   it('hard-blocks DROP, TRUNCATE, and DELETE without WHERE in simulator policy checks', () => {
     expect(evaluateCommandMock('TRUNCATE TABLE staging_events;', 'sql', 'Antigravity').decision).toBe('BLOCK');
     expect(evaluateCommandMock('DROP TABLE users;', 'sql', 'Cursor').decision).toBe('BLOCK');

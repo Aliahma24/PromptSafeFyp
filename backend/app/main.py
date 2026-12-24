@@ -11,6 +11,7 @@ from fastapi.middleware.cors import CORSMiddleware
 from fastapi.responses import StreamingResponse
 
 from .audit.ledger import append_audit, list_audit, verify_chain
+from .auth import authenticate_user, get_user_by_id, register_user, verify_token
 from .classifier.predictor import predictor
 from .config import settings
 from .db import (
@@ -27,6 +28,10 @@ from .schemas import (
     ApprovalActionResultDto,
     ApprovalDto,
     AuditDto,
+    AuthLoginDto,
+    AuthRegisterDto,
+    AuthResponseDto,
+    AuthUserDto,
     EvaluateActionRequestDto,
     EvaluateActionResponseDto,
     RuntimeConfigDto,
@@ -119,6 +124,44 @@ def health() -> dict:
         "audit_chain": chain_state,
         "audit_entries": count,
     }
+
+
+@app.post("/api/auth/register", response_model=AuthResponseDto)
+def auth_register(payload: AuthRegisterDto) -> AuthResponseDto:
+    try:
+        user, token = register_user(payload.full_name, payload.email, payload.password)
+    except ValueError as exc:
+        raise HTTPException(status_code=400, detail=str(exc)) from exc
+    except FileExistsError as exc:
+        raise HTTPException(status_code=409, detail=str(exc)) from exc
+
+    append_audit("PromptSafe", f"New user registered: {user['email']}", "Allowed")
+    return AuthResponseDto(token=token, user=AuthUserDto(**user))
+
+
+@app.post("/api/auth/login", response_model=AuthResponseDto)
+def auth_login(payload: AuthLoginDto) -> AuthResponseDto:
+    try:
+        user, token = authenticate_user(payload.email, payload.password)
+    except PermissionError as exc:
+        raise HTTPException(status_code=401, detail=str(exc)) from exc
+
+    return AuthResponseDto(token=token, user=AuthUserDto(**user))
+
+
+@app.get("/api/auth/me", response_model=AuthUserDto)
+def auth_me(request: Request) -> AuthUserDto:
+    auth_header = request.headers.get("Authorization", "")
+    if not auth_header.startswith("Bearer "):
+        raise HTTPException(status_code=401, detail="Missing authentication token.")
+    token = auth_header[7:].strip()
+    claims = verify_token(token)
+    if claims is None:
+        raise HTTPException(status_code=401, detail="Invalid or expired session token.")
+    user = get_user_by_id(int(claims["sub"]))
+    if user is None:
+        raise HTTPException(status_code=401, detail="User account no longer exists.")
+    return AuthUserDto(**user)
 
 
 @app.get("/api/config/runtime", response_model=RuntimeConfigDto)

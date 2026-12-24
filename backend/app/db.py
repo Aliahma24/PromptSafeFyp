@@ -84,6 +84,16 @@ def init_state_db(db_path: Path | None = None) -> None:
                 hash_full TEXT NOT NULL,
                 hash_short TEXT NOT NULL
             );
+
+            CREATE TABLE IF NOT EXISTS auth_users (
+                id INTEGER PRIMARY KEY AUTOINCREMENT,
+                full_name TEXT NOT NULL,
+                email TEXT UNIQUE NOT NULL,
+                password_hash TEXT NOT NULL,
+                salt TEXT NOT NULL,
+                role TEXT NOT NULL DEFAULT 'Developer',
+                created_at TEXT NOT NULL
+            );
             """
         )
         conn.execute(

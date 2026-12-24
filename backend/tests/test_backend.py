@@ -260,6 +260,25 @@ class TestPromptSafeBackend(unittest.TestCase):
         # test_05 intentionally tampered with row 9 in the shared temp DB
         self.assertIn("state=broken", v_res["result"]["content"][0]["text"])
 
+    def test_09_auth_register_login_and_token(self) -> None:
+        from app.auth import authenticate_user, register_user, verify_token
+
+        user, token = register_user("Ali Ahmad", "ali.test@example.com", "SafePass123")
+        self.assertEqual(user["email"], "ali.test@example.com")
+        claims = verify_token(token)
+        self.assertIsNotNone(claims)
+        self.assertEqual(claims["sub"], user["id"])
+
+        with self.assertRaises(FileExistsError):
+            register_user("Ali Duplicate", "ali.test@example.com", "SafePass123")
+
+        auth_user, auth_token = authenticate_user("ali.test@example.com", "SafePass123")
+        self.assertEqual(auth_user["id"], user["id"])
+        self.assertIsNotNone(verify_token(auth_token))
+
+        with self.assertRaises(PermissionError):
+            authenticate_user("ali.test@example.com", "WrongPassword")
+
 
 if __name__ == "__main__":
     unittest.main(verbosity=2)

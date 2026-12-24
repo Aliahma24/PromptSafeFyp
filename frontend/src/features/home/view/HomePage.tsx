@@ -1,5 +1,7 @@
 import { useEffect, useState } from 'react';
+import { useNavigate } from 'react-router-dom';
 import { usePromptComposerViewModel } from '../viewmodel/usePromptComposerViewModel';
+import { useAuth } from '@/features/auth/AuthContext';
 import { StatusPill } from '@/shared/components/StatusPill';
 import { ParticleFieldCanvas } from '@/shared/components/ParticleFieldCanvas';
 import { PromptSafeLogoMark } from '@/app/layout/AppLayout';
@@ -72,6 +74,8 @@ function useHeroTypewriter() {
 
 export function HomePage() {
   const vm = usePromptComposerViewModel();
+  const { isAuthenticated, user } = useAuth();
+  const navigate = useNavigate();
   const typed = useHeroTypewriter();
   const [mcpModalOpen, setMcpModalOpen] = useState(false);
 
@@ -129,39 +133,60 @@ export function HomePage() {
               typed.done ? 'opacity-100 translate-y-0' : 'opacity-0 translate-y-3 pointer-events-none'
             }`}
           >
-            <button
-              type="button"
-              onClick={() => setMcpModalOpen(true)}
-              className="btn-solid px-6 py-3 text-sm inline-flex items-center gap-2"
-            >
-              <svg className="w-4 h-4" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2">
-                <path d="M13 2L3 14h7l-1 8 10-12h-7l1-8z" strokeLinecap="round" strokeLinejoin="round" />
-              </svg>
-              <span>Get MCP</span>
-            </button>
-            <button
-              type="button"
-              onClick={vm.openApprovals}
-              className="btn-outline px-6 py-3 text-sm"
-            >
-              Open Approvals
-            </button>
-            <button
-              type="button"
-              onClick={scrollToSimulator}
-              className="btn-outline px-6 py-3 text-sm inline-flex items-center gap-2"
-            >
-              <span>Run Command Simulator</span>
-              <svg
-                className="w-4 h-4"
-                viewBox="0 0 24 24"
-                fill="none"
-                stroke="currentColor"
-                strokeWidth="2"
-              >
-                <path d="M12 5v14M5 12l7 7 7-7" strokeLinecap="round" strokeLinejoin="round" />
-              </svg>
-            </button>
+            {isAuthenticated ? (
+              <>
+                <button
+                  type="button"
+                  onClick={() => setMcpModalOpen(true)}
+                  className="btn-solid px-6 py-3 text-sm inline-flex items-center gap-2"
+                >
+                  <svg className="w-4 h-4" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2">
+                    <path d="M13 2L3 14h7l-1 8 10-12h-7l1-8z" strokeLinecap="round" strokeLinejoin="round" />
+                  </svg>
+                  <span>Get MCP</span>
+                </button>
+                <button
+                  type="button"
+                  onClick={vm.openApprovals}
+                  className="btn-outline px-6 py-3 text-sm"
+                >
+                  Open Approvals
+                </button>
+                <button
+                  type="button"
+                  onClick={scrollToSimulator}
+                  className="btn-outline px-6 py-3 text-sm inline-flex items-center gap-2"
+                >
+                  <span>Run Command Simulator</span>
+                  <svg
+                    className="w-4 h-4"
+                    viewBox="0 0 24 24"
+                    fill="none"
+                    stroke="currentColor"
+                    strokeWidth="2"
+                  >
+                    <path d="M12 5v14M5 12l7 7 7-7" strokeLinecap="round" strokeLinejoin="round" />
+                  </svg>
+                </button>
+              </>
+            ) : (
+              <>
+                <button
+                  type="button"
+                  onClick={() => navigate('/signup')}
+                  className="btn-solid px-7 py-3 text-sm"
+                >
+                  Create Account
+                </button>
+                <button
+                  type="button"
+                  onClick={() => navigate('/login')}
+                  className="btn-outline px-7 py-3 text-sm"
+                >
+                  Sign In
+                </button>
+              </>
+            )}
           </div>
 
           <div
@@ -197,7 +222,50 @@ export function HomePage() {
       <div className="max-w-6xl mx-auto px-4 sm:px-8 pb-16 space-y-14">
         <FeatureShowcaseCards />
 
+        {!isAuthenticated ? (
+          <section className="midnight-card rounded-3xl p-8 sm:p-12 text-center space-y-5">
+            <div className="inline-flex items-center gap-2 px-3 py-1 rounded-full bg-midnightPanel border border-midnightBorder font-mono text-[11px] text-iceCyan">
+              WORKSPACE ACCESS
+            </div>
+            <h2 className="text-2xl sm:text-3xl font-medium tracking-[-0.025em] text-[#111318]">
+              Sign in to unlock your PromptSafe dashboard
+            </h2>
+            <p className="max-w-xl mx-auto text-sm text-iceMuted leading-relaxed">
+              Create a free account to connect Remote MCP with Antigravity, Cursor, or Claude Code,
+              run live SQL and PowerShell simulations, approve actions, restore backups, and verify
+              the SHA-256 audit chain.
+            </p>
+            <div className="flex flex-wrap items-center justify-center gap-3 pt-2">
+              <button
+                type="button"
+                onClick={() => navigate('/signup')}
+                className="btn-solid px-7 py-3 text-sm"
+              >
+                Create Free Account
+              </button>
+              <button
+                type="button"
+                onClick={() => navigate('/login')}
+                className="btn-outline px-7 py-3 text-sm"
+              >
+                Sign In
+              </button>
+            </div>
+          </section>
+        ) : (
         <section id="simulator" className="midnight-card rounded-3xl p-5 sm:p-8">
+          <div className="mb-5 pb-4 border-b border-midnightBorder flex flex-wrap items-center justify-between gap-2 text-xs text-iceMuted">
+            <span>
+              Signed in as <strong className="text-[#111318]">{user?.full_name}</strong> ({user?.email})
+            </span>
+            <button
+              type="button"
+              onClick={() => setMcpModalOpen(true)}
+              className="font-semibold text-[#111318] hover:text-iceCyan transition-colors"
+            >
+              Connect Remote MCP &rarr;
+            </button>
+          </div>
           <div className="grid grid-cols-1 lg:grid-cols-12 gap-6 sm:gap-8 items-start">
             <div className="lg:col-span-7 min-w-0 space-y-5">
               <div className="space-y-1.5">
@@ -430,13 +498,16 @@ export function HomePage() {
             </div>
           </div>
         </section>
+        )}
       </div>
 
-      <GetMcpModal
-        open={mcpModalOpen}
-        onClose={() => setMcpModalOpen(false)}
-        onOpenApprovals={vm.openApprovals}
-      />
+      {isAuthenticated && (
+        <GetMcpModal
+          open={mcpModalOpen}
+          onClose={() => setMcpModalOpen(false)}
+          onOpenApprovals={vm.openApprovals}
+        />
+      )}
     </div>
   );
 }
