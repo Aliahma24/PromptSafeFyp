@@ -36,8 +36,59 @@ def _create_workspace_snapshot(snapshot_dir: Path, workspace_dir: Path) -> Path:
     return zip_path
 
 
+def _pg_json_dump(snapshot_dir: Path, ts: int) -> Path | None:
+    """Pure-Python fallback snapshot when pg_dump/docker CLI are unavailable (e.g., cPanel)."""
+    import json
+    import psycopg
+    from psycopg.rows import dict_row
+
+    dump_file = snapshot_dir / f"pg_snapshot_{ts}.pgjson"
+    try:
+        tables = ["users", "products", "orders", "staging_events"]
+        payload: dict[str, list[dict]] = {}
+        with psycopg.connect(settings.postgres_dsn, autocommit=True, connect_timeout=5, row_factory=dict_row) as conn:
+            with conn.cursor() as cur:
+                for tbl in tables:
+                    cur.execute(f"SELECT * FROM {tbl} ORDER BY id")
+                    payload[tbl] = list(cur.fetchall())
+        dump_file.write_text(json.dumps(payload, default=str), encoding="utf-8")
+        return dump_file
+    except Exception:
+        return None
+
+
+def _pg_json_restore(backup_path: Path) -> None:
+    """Restore a pure-Python PostgreSQL JSON snapshot in a single transaction."""
+    import json
+    import psycopg
+
+    payload: dict[str, list[dict]] = json.loads(backup_path.read_text(encoding="utf-8"))
+    with psycopg.connect(settings.postgres_dsn, autocommit=False, connect_timeout=5) as conn:
+        try:
+            with conn.cursor() as cur:
+                for tbl, rows in payload.items():
+                    if tbl not in ("users", "products", "orders", "staging_events"):
+                        continue
+                    cur.execute(f"TRUNCATE TABLE {tbl} RESTART IDENTITY CASCADE")
+                    if rows:
+                        cols = list(rows[0].keys())
+                        placeholders = ", ".join(["%s"] * len(cols))
+                        col_sql = ", ".join(cols)
+                        cur.executemany(
+                            f"INSERT INTO {tbl} ({col_sql}) VALUES ({placeholders})",
+                            [tuple(r[c] for c in cols) for r in rows],
+                        )
+                        cur.execute(
+                            f"SELECT setval(pg_get_serial_sequence('{tbl}', 'id'), COALESCE((SELECT MAX(id) FROM {tbl}), 1), true)"
+                        )
+            conn.commit()
+        except Exception:
+            conn.rollback()
+            raise
+
+
 def _create_postgres_snapshot(snapshot_dir: Path) -> Path | None:
-    """Create a real pg_dump SQL snapshot using local pg_dump (cloud DSN) or Docker exec."""
+    """Create a real pg_dump SQL snapshot (cloud/Docker) or pure-Python psycopg snapshot (cPanel)."""
     if not settings.postgres_dsn:
         return None
     snapshot_dir.mkdir(parents=True, exist_ok=True)
@@ -69,7 +120,7 @@ def _create_postgres_snapshot(snapshot_dir: Path) -> Path | None:
                 return dump_file
         except Exception:
             continue
-    return None
+    return _pg_json_dump(snapshot_dir, ts)
 
 
 def _execute_postgres(command: str) -> str:
@@ -198,6 +249,8 @@ def restore_snapshot(snapshot_id: int) -> dict:
             settings.workspace_dir.mkdir(parents=True, exist_ok=True)
             with zipfile.ZipFile(backup_path, "r") as zf:
                 zf.extractall(settings.workspace_dir)
+        elif backup_path.suffix.lower() == ".pgjson":
+            _pg_json_restore(backup_path)
         elif backup_path.suffix.lower() == ".sql":
             sql_dump = backup_path.read_text(encoding="utf-8")
             if shutil.which("psql") and settings.postgres_dsn:

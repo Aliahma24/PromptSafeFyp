@@ -317,7 +317,7 @@ def approve_action(approval_id: int) -> ApprovalActionResultDto:
     if row["action_type"] == "sql" and active_mode == "docker_postgres":
         with connect_db(settings.state_db_path) as conn:
             snap_row = conn.execute("SELECT backup_path FROM snapshots WHERE id = ?", (snapshot_id,)).fetchone()
-        if snap_row and not str(snap_row["backup_path"]).lower().endswith(".sql"):
+        if snap_row and not str(snap_row["backup_path"]).lower().endswith((".sql", ".pgjson")):
             exec_mode = "local_sqlite"
 
     try:
