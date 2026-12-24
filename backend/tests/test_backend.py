@@ -279,6 +279,26 @@ class TestPromptSafeBackend(unittest.TestCase):
         with self.assertRaises(PermissionError):
             authenticate_user("ali.test@example.com", "WrongPassword")
 
+    def test_10_email_otp_signup_and_login_flow(self) -> None:
+        from app.auth import issue_login_otp, issue_signup_otp, verify_otp_and_complete
+
+        otp_code = issue_signup_otp("OTP User", "otp.user@example.com", "StrongPass99")
+        self.assertEqual(len(otp_code), 6)
+        self.assertTrue(otp_code.isdigit())
+
+        with self.assertRaises(PermissionError):
+            verify_otp_and_complete("otp.user@example.com", "signup", "000000" if otp_code != "000000" else "999999")
+
+        user, token = verify_otp_and_complete("otp.user@example.com", "signup", otp_code)
+        self.assertEqual(user["email"], "otp.user@example.com")
+        self.assertTrue(bool(token))
+
+        login_user, login_otp = issue_login_otp("otp.user@example.com", "StrongPass99")
+        self.assertEqual(login_user["id"], user["id"])
+        final_user, final_token = verify_otp_and_complete("otp.user@example.com", "login", login_otp)
+        self.assertEqual(final_user["id"], user["id"])
+        self.assertTrue(bool(final_token))
+
 
 if __name__ == "__main__":
     unittest.main(verbosity=2)

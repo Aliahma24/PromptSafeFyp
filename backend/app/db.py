@@ -94,6 +94,19 @@ def init_state_db(db_path: Path | None = None) -> None:
                 role TEXT NOT NULL DEFAULT 'Developer',
                 created_at TEXT NOT NULL
             );
+
+            CREATE TABLE IF NOT EXISTS auth_otps (
+                id INTEGER PRIMARY KEY AUTOINCREMENT,
+                email TEXT NOT NULL,
+                purpose TEXT NOT NULL,
+                otp_hash TEXT NOT NULL,
+                salt TEXT NOT NULL,
+                payload_json TEXT,
+                attempts INTEGER NOT NULL DEFAULT 0,
+                expires_at INTEGER NOT NULL,
+                used INTEGER NOT NULL DEFAULT 0,
+                created_at TEXT NOT NULL
+            );
             """
         )
         conn.execute(

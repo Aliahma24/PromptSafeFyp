@@ -9,13 +9,22 @@ export interface AuthUser {
   created_at: string;
 }
 
+export interface AuthActionResult {
+  otpRequired: boolean;
+  email?: string;
+  purpose?: 'login' | 'signup';
+  message?: string;
+}
+
 interface AuthContextValue {
   user: AuthUser | null;
   token: string | null;
   loading: boolean;
   isAuthenticated: boolean;
-  login: (email: string, password: string) => Promise<void>;
-  register: (fullName: string, email: string, password: string) => Promise<void>;
+  login: (email: string, password: string) => Promise<AuthActionResult>;
+  register: (fullName: string, email: string, password: string) => Promise<AuthActionResult>;
+  verifyOtp: (email: string, purpose: 'login' | 'signup', code: string) => Promise<void>;
+  resendOtp: (email: string, purpose: 'login' | 'signup') => Promise<string>;
   logout: () => void;
 }
 
@@ -63,7 +72,6 @@ export function AuthProvider({
     localStorage.removeItem(USER_KEY);
   }, []);
 
-  // Validate stored token against live backend once on mount
   useEffect(() => {
     if (initialUser !== undefined || env.useMocks || !token) return;
     let active = true;
@@ -94,7 +102,7 @@ export function AuthProvider({
   }, [initialUser, token, logout]);
 
   const register = useCallback(
-    async (fullName: string, email: string, password: string) => {
+    async (fullName: string, email: string, password: string): Promise<AuthActionResult> => {
       const cleanName = fullName.trim();
       const cleanEmail = email.trim().toLowerCase();
       if (cleanName.length < 2) {
@@ -125,7 +133,7 @@ export function AuthProvider({
         localStorage.setItem(MOCK_USERS_KEY, JSON.stringify([...list, created]));
         const { password: _pw, ...safeUser } = created;
         persist(safeUser, `mock-${created.id}`);
-        return;
+        return { otpRequired: false };
       }
 
       const base = env.apiBaseUrl.replace(/\/+$/, '');
@@ -138,13 +146,22 @@ export function AuthProvider({
       if (!res.ok) {
         throw new Error(data?.detail || 'Could not create account.');
       }
+      if (data.otp_required) {
+        return {
+          otpRequired: true,
+          email: data.email || cleanEmail,
+          purpose: 'signup',
+          message: data.message,
+        };
+      }
       persist(data.user as AuthUser, data.token as string);
+      return { otpRequired: false };
     },
     [persist],
   );
 
   const login = useCallback(
-    async (email: string, password: string) => {
+    async (email: string, password: string): Promise<AuthActionResult> => {
       const cleanEmail = email.trim().toLowerCase();
       if (!cleanEmail || !password) {
         throw new Error('Please enter both email and password.');
@@ -160,7 +177,7 @@ export function AuthProvider({
         }
         const { password: _pw, ...safeUser } = match;
         persist(safeUser, `mock-${match.id}`);
-        return;
+        return { otpRequired: false };
       }
 
       const base = env.apiBaseUrl.replace(/\/+$/, '');
@@ -173,10 +190,54 @@ export function AuthProvider({
       if (!res.ok) {
         throw new Error(data?.detail || 'Invalid email or password.');
       }
+      if (data.otp_required) {
+        return {
+          otpRequired: true,
+          email: data.email || cleanEmail,
+          purpose: 'login',
+          message: data.message,
+        };
+      }
+      persist(data.user as AuthUser, data.token as string);
+      return { otpRequired: false };
+    },
+    [persist],
+  );
+
+  const verifyOtp = useCallback(
+    async (email: string, purpose: 'login' | 'signup', code: string) => {
+      const cleanCode = code.trim();
+      if (!/^\d{6}$/.test(cleanCode)) {
+        throw new Error('Please enter the 6-digit OTP code.');
+      }
+      const base = env.apiBaseUrl.replace(/\/+$/, '');
+      const res = await fetch(`${base}/api/auth/verify-otp`, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ email: email.trim().toLowerCase(), purpose, code: cleanCode }),
+      });
+      const data = await res.json().catch(() => ({}));
+      if (!res.ok) {
+        throw new Error(data?.detail || 'Invalid or expired OTP code.');
+      }
       persist(data.user as AuthUser, data.token as string);
     },
     [persist],
   );
+
+  const resendOtp = useCallback(async (email: string, purpose: 'login' | 'signup') => {
+    const base = env.apiBaseUrl.replace(/\/+$/, '');
+    const res = await fetch(`${base}/api/auth/resend-otp`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ email: email.trim().toLowerCase(), purpose }),
+    });
+    const data = await res.json().catch(() => ({}));
+    if (!res.ok) {
+      throw new Error(data?.detail || 'Could not resend OTP code.');
+    }
+    return (data.message as string) || 'A new OTP code has been sent.';
+  }, []);
 
   return (
     <AuthContext.Provider
@@ -187,6 +248,8 @@ export function AuthProvider({
         isAuthenticated: Boolean(user && token),
         login,
         register,
+        verifyOtp,
+        resendOtp,
         logout,
       }}
     >

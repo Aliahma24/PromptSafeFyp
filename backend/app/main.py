@@ -11,7 +11,18 @@ from fastapi.middleware.cors import CORSMiddleware
 from fastapi.responses import StreamingResponse
 
 from .audit.ledger import append_audit, list_audit, verify_chain
-from .auth import authenticate_user, get_user_by_id, register_user, verify_token
+from .auth import (
+    authenticate_user,
+    get_user_by_id,
+    issue_login_otp,
+    issue_signup_otp,
+    register_user,
+    resend_otp_code,
+    send_otp_email,
+    smtp_configured,
+    verify_otp_and_complete,
+    verify_token,
+)
 from .classifier.predictor import predictor
 from .config import settings
 from .db import (
@@ -30,8 +41,10 @@ from .schemas import (
     AuditDto,
     AuthLoginDto,
     AuthRegisterDto,
+    AuthResendOtpDto,
     AuthResponseDto,
     AuthUserDto,
+    AuthVerifyOtpDto,
     EvaluateActionRequestDto,
     EvaluateActionResponseDto,
     RuntimeConfigDto,
@@ -129,24 +142,78 @@ def health() -> dict:
 @app.post("/api/auth/register", response_model=AuthResponseDto)
 def auth_register(payload: AuthRegisterDto) -> AuthResponseDto:
     try:
+        if smtp_configured():
+            code = issue_signup_otp(payload.full_name, payload.email, payload.password)
+            send_otp_email(payload.email.strip().lower(), code, "signup")
+            return AuthResponseDto(
+                otp_required=True,
+                email=payload.email.strip().lower(),
+                purpose="signup",
+                message=f"Verification OTP sent to {payload.email.strip().lower()}.",
+            )
         user, token = register_user(payload.full_name, payload.email, payload.password)
     except ValueError as exc:
         raise HTTPException(status_code=400, detail=str(exc)) from exc
     except FileExistsError as exc:
         raise HTTPException(status_code=409, detail=str(exc)) from exc
+    except Exception as exc:
+        raise HTTPException(status_code=502, detail=f"Failed to send OTP email: {exc}") from exc
 
     append_audit("PromptSafe", f"New user registered: {user['email']}", "Allowed")
-    return AuthResponseDto(token=token, user=AuthUserDto(**user))
+    return AuthResponseDto(token=token, user=AuthUserDto(**user), otp_required=False)
 
 
 @app.post("/api/auth/login", response_model=AuthResponseDto)
 def auth_login(payload: AuthLoginDto) -> AuthResponseDto:
     try:
+        if smtp_configured():
+            _, code = issue_login_otp(payload.email, payload.password)
+            send_otp_email(payload.email.strip().lower(), code, "login")
+            return AuthResponseDto(
+                otp_required=True,
+                email=payload.email.strip().lower(),
+                purpose="login",
+                message=f"Verification OTP sent to {payload.email.strip().lower()}.",
+            )
         user, token = authenticate_user(payload.email, payload.password)
     except PermissionError as exc:
         raise HTTPException(status_code=401, detail=str(exc)) from exc
+    except Exception as exc:
+        raise HTTPException(status_code=502, detail=f"Failed to send OTP email: {exc}") from exc
 
-    return AuthResponseDto(token=token, user=AuthUserDto(**user))
+    return AuthResponseDto(token=token, user=AuthUserDto(**user), otp_required=False)
+
+
+@app.post("/api/auth/verify-otp", response_model=AuthResponseDto)
+def auth_verify_otp(payload: AuthVerifyOtpDto) -> AuthResponseDto:
+    try:
+        user, token = verify_otp_and_complete(payload.email, payload.purpose, payload.code)
+    except ValueError as exc:
+        raise HTTPException(status_code=400, detail=str(exc)) from exc
+    except FileExistsError as exc:
+        raise HTTPException(status_code=409, detail=str(exc)) from exc
+    except PermissionError as exc:
+        raise HTTPException(status_code=401, detail=str(exc)) from exc
+
+    if payload.purpose == "signup":
+        append_audit("PromptSafe", f"New user registered (OTP verified): {user['email']}", "Allowed")
+    else:
+        append_audit("PromptSafe", f"User signed in (OTP verified): {user['email']}", "Allowed")
+    return AuthResponseDto(token=token, user=AuthUserDto(**user), otp_required=False)
+
+
+@app.post("/api/auth/resend-otp")
+def auth_resend_otp(payload: AuthResendOtpDto) -> dict:
+    if not smtp_configured():
+        raise HTTPException(status_code=400, detail="Email OTP is not configured on this server.")
+    try:
+        code = resend_otp_code(payload.email, payload.purpose)
+        send_otp_email(payload.email.strip().lower(), code, payload.purpose)
+    except LookupError as exc:
+        raise HTTPException(status_code=404, detail=str(exc)) from exc
+    except Exception as exc:
+        raise HTTPException(status_code=502, detail=f"Failed to resend OTP email: {exc}") from exc
+    return {"status": "sent", "message": f"New OTP sent to {payload.email.strip().lower()}."}
 
 
 @app.get("/api/auth/me", response_model=AuthUserDto)
