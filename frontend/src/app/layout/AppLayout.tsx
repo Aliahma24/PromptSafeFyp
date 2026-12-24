@@ -371,6 +371,20 @@ export function AppLayout() {
         )}
       </main>
 
+      <footer className="relative z-10 border-t border-midnightBorder bg-white/90 backdrop-blur-sm">
+        <div className="max-w-7xl mx-auto px-4 sm:px-6 py-5 flex flex-col sm:flex-row items-center justify-between gap-2 text-xs text-iceMuted">
+          <div className="flex items-center gap-2">
+            <PromptSafeLogoMark className="w-4 h-4" />
+            <span>
+              Developed by <strong className="font-medium text-iceText">Ayesha Sohail</strong>,{' '}
+              <strong className="font-medium text-iceText">Minahil Ayaz</strong> &amp;{' '}
+              <strong className="font-medium text-iceText">Warisha Mateen</strong>
+            </span>
+          </div>
+          <span>Supervised by Dr. Aqsa Aslam &middot; PromptSafe FYP</span>
+        </div>
+      </footer>
+
       <ToastStack />
     </div>
   );
