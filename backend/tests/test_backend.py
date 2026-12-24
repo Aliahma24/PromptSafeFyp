@@ -191,6 +191,49 @@ class TestPromptSafeBackend(unittest.TestCase):
         self.assertEqual(rev_ps.decision, "REVIEW")
         self.assertIn("+1 created", rev_ps.dry_run_summary)
 
+    def test_08_remote_mcp_rpc_handler(self) -> None:
+        from app.main import _handle_mcp_rpc, mcp_info
+
+        info = mcp_info()
+        self.assertEqual(info["transport"], "streamable-http")
+        self.assertIn("execute_sql", info["tools"])
+        self.assertIn("execute_shell", info["tools"])
+
+        code, init_res = _handle_mcp_rpc({"jsonrpc": "2.0", "id": 1, "method": "initialize", "params": {}})
+        self.assertEqual(code, 200)
+        self.assertEqual(init_res["result"]["serverInfo"]["name"], "promptsafe-mcp")
+
+        _, tools_res = _handle_mcp_rpc({"jsonrpc": "2.0", "id": 2, "method": "tools/list", "params": {}})
+        self.assertEqual([t["name"] for t in tools_res["result"]["tools"]], ["execute_sql", "execute_shell"])
+
+        _, block_res = _handle_mcp_rpc({
+            "jsonrpc": "2.0",
+            "id": 3,
+            "method": "tools/call",
+            "params": {"name": "execute_sql", "arguments": {"query": "ALTER TABLE users DROP COLUMN email;", "agent": "Antigravity"}},
+        })
+        self.assertTrue(block_res["result"]["isError"])
+        self.assertIn("BLOCKED", block_res["result"]["content"][0]["text"])
+
+        _, allow_res = _handle_mcp_rpc({
+            "jsonrpc": "2.0",
+            "id": 4,
+            "method": "tools/call",
+            "params": {"name": "execute_shell", "arguments": {"command": "Get-ChildItem", "agent": "Antigravity"}},
+        })
+        self.assertFalse(allow_res["result"]["isError"])
+        self.assertIn("ALLOWED", allow_res["result"]["content"][0]["text"])
+
+        _, review_res = _handle_mcp_rpc({
+            "jsonrpc": "2.0",
+            "id": 5,
+            "method": "tools/call",
+            "params": {"name": "execute_sql", "arguments": {"query": "DELETE FROM users WHERE active = 0;", "agent": "Cursor"}},
+        })
+        self.assertFalse(review_res["result"]["isError"])
+        self.assertIn("REVIEW REQUIRED", review_res["result"]["content"][0]["text"])
+        self.assertIn("prompt-safe-fyp.vercel.app/approvals", review_res["result"]["content"][0]["text"])
+
 
 if __name__ == "__main__":
     unittest.main(verbosity=2)

@@ -4,6 +4,7 @@ import { StatusPill } from '@/shared/components/StatusPill';
 import { ParticleFieldCanvas } from '@/shared/components/ParticleFieldCanvas';
 import { PromptSafeLogoMark } from '@/app/layout/AppLayout';
 import { FeatureShowcaseCards } from './FeatureShowcaseCards';
+import { GetMcpModal, getRemoteMcpUrl } from './GetMcpModal';
 import type { ActionType, AgentName } from '@/shared/models/domain';
 
 const HERO_LINE_1 = 'Pre-execution safety for';
@@ -36,11 +37,12 @@ const presets: { label: string; type: ActionType; command: string }[] = [
   },
 ];
 
+const remoteMcpUrl = getRemoteMcpUrl();
+
 const mcpConfigSnippet = `{
   "mcpServers": {
     "promptsafe": {
-      "command": "python",
-      "args": ["mcp_server/server.py"]
+      "serverUrl": "${remoteMcpUrl}"
     }
   }
 }`;
@@ -71,6 +73,7 @@ function useHeroTypewriter() {
 export function HomePage() {
   const vm = usePromptComposerViewModel();
   const typed = useHeroTypewriter();
+  const [mcpModalOpen, setMcpModalOpen] = useState(false);
 
   const scrollToSimulator = () => {
     const el = document.getElementById('simulator');
@@ -128,6 +131,16 @@ export function HomePage() {
           >
             <button
               type="button"
+              onClick={() => setMcpModalOpen(true)}
+              className="btn-solid px-6 py-3 text-sm inline-flex items-center gap-2"
+            >
+              <svg className="w-4 h-4" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2">
+                <path d="M13 2L3 14h7l-1 8 10-12h-7l1-8z" strokeLinecap="round" strokeLinejoin="round" />
+              </svg>
+              <span>Get MCP</span>
+            </button>
+            <button
+              type="button"
               onClick={vm.openApprovals}
               className="btn-outline px-6 py-3 text-sm"
             >
@@ -136,7 +149,7 @@ export function HomePage() {
             <button
               type="button"
               onClick={scrollToSimulator}
-              className="btn-solid px-6 py-3 text-sm inline-flex items-center gap-2"
+              className="btn-outline px-6 py-3 text-sm inline-flex items-center gap-2"
             >
               <span>Run Command Simulator</span>
               <svg
@@ -383,20 +396,29 @@ export function HomePage() {
                 </span>
               </div>
               <p className="text-xs text-iceMuted leading-relaxed">
-                Connect Antigravity, Cursor, or Claude Code to PromptSafe by adding this MCP server
-                entry. Agents never get direct DB or terminal credentials.
+                Connect Antigravity, Cursor, or Claude Code directly with one live HTTPS link — no
+                Python, Docker, or local files needed.
               </p>
               <pre className="p-3.5 rounded-xl bg-white border border-midnightBorder font-mono text-[11px] text-iceText overflow-x-auto leading-relaxed">
                 <code>{mcpConfigSnippet}</code>
               </pre>
               <div className="flex flex-wrap items-center justify-between gap-2 pt-1">
-                <button
-                  type="button"
-                  onClick={vm.copyMcpConfig}
-                  className="btn-outline px-4 py-2 text-xs"
-                >
-                  Copy MCP Config
-                </button>
+                <div className="flex flex-wrap items-center gap-2">
+                  <button
+                    type="button"
+                    onClick={() => setMcpModalOpen(true)}
+                    className="btn-solid px-4 py-2 text-xs"
+                  >
+                    Get MCP
+                  </button>
+                  <button
+                    type="button"
+                    onClick={vm.copyMcpConfig}
+                    className="btn-outline px-4 py-2 text-xs"
+                  >
+                    Copy Config
+                  </button>
+                </div>
                 <button
                   type="button"
                   onClick={vm.openApprovals}
@@ -409,6 +431,12 @@ export function HomePage() {
           </div>
         </section>
       </div>
+
+      <GetMcpModal
+        open={mcpModalOpen}
+        onClose={() => setMcpModalOpen(false)}
+        onOpenApprovals={vm.openApprovals}
+      />
     </div>
   );
 }

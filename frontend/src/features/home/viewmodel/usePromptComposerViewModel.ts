@@ -72,12 +72,13 @@ export function usePromptComposerViewModel() {
     openApprovals: () => navigate('/approvals'),
     openActivity: () => navigate('/activity'),
     copyMcpConfig: () => {
+      const envBase = (import.meta.env.VITE_API_BASE_URL as string | undefined)?.trim();
+      const base = (envBase || 'https://promptsafe-api.freeads.pk').replace(/\/+$/, '');
       const snippet = JSON.stringify(
         {
           mcpServers: {
             promptsafe: {
-              command: 'python',
-              args: ['mcp_server/server.py'],
+              serverUrl: `${base}/mcp`,
             },
           },
         },
@@ -87,7 +88,7 @@ export function usePromptComposerViewModel() {
       if (navigator.clipboard?.writeText) {
         void navigator.clipboard.writeText(snippet);
       }
-      show('Copied MCP server configuration.');
+      show('Copied live Remote MCP configuration.');
     },
   };
 }

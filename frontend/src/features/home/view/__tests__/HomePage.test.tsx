@@ -1,14 +1,20 @@
-import { screen } from '@testing-library/react';
+import { fireEvent, screen } from '@testing-library/react';
 import { describe, it, expect } from 'vitest';
 import { HomePage } from '../HomePage';
 import { evaluateCommandMock } from '@/mocks/mockPromptInterpreter';
 import { renderWithProviders } from '@/tests/renderWithProviders';
 
 describe('HomePage', () => {
-  it('renders the SQL and Shell Command Simulator and MCP connection card', () => {
+  it('renders the SQL and Shell Command Simulator, MCP card, and opens Get MCP modal', () => {
     renderWithProviders(<HomePage />);
     expect(screen.getByText('SQL & Shell Command Simulator')).toBeInTheDocument();
     expect(screen.getByText('MCP IDE Connection')).toBeInTheDocument();
+
+    const getMcpButtons = screen.getAllByRole('button', { name: /Get MCP/i });
+    expect(getMcpButtons.length).toBeGreaterThanOrEqual(1);
+    fireEvent.click(getMcpButtons[0]);
+    expect(screen.getByText('Connect PromptSafe MCP')).toBeInTheDocument();
+    expect(screen.getAllByText(/\/mcp/).length).toBeGreaterThanOrEqual(1);
   });
 
   it('hard-blocks DROP, TRUNCATE, and DELETE without WHERE in simulator policy checks', () => {

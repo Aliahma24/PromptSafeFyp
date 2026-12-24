@@ -437,3 +437,196 @@ async def sse_events(request: Request) -> StreamingResponse:
             "X-Accel-Buffering": "no",
         },
     )
+
+
+# ---------------------------------------------------------------------------
+# Remote Streamable HTTP MCP Endpoint (/mcp) — Zero-install IDE connection
+# ---------------------------------------------------------------------------
+_MCP_PROTOCOL_VERSION = "2024-11-05"
+_MCP_APPROVALS_URL = "https://prompt-safe-fyp.vercel.app/approvals"
+
+_MCP_TOOLS: list[dict] = [
+    {
+        "name": "execute_sql",
+        "description": (
+            "Execute a SQL statement through PromptSafe pre-execution safety checks "
+            "(policy rules, offline ML risk scoring, sandbox dry-run, human review, snapshot & audit log)."
+        ),
+        "inputSchema": {
+            "type": "object",
+            "properties": {
+                "query": {"type": "string", "description": "SQL statement to evaluate and run."},
+                "agent": {
+                    "type": "string",
+                    "description": "Calling IDE agent (Antigravity, Cursor, or Claude Code).",
+                    "default": "Antigravity",
+                },
+            },
+            "required": ["query"],
+        },
+    },
+    {
+        "name": "execute_shell",
+        "description": (
+            "Execute a shell or PowerShell command through PromptSafe pre-execution safety checks "
+            "(policy rules, offline ML risk scoring, workspace dry-run, human review, backup & audit log)."
+        ),
+        "inputSchema": {
+            "type": "object",
+            "properties": {
+                "command": {"type": "string", "description": "Shell or PowerShell command to evaluate and run."},
+                "agent": {
+                    "type": "string",
+                    "description": "Calling IDE agent (Antigravity, Cursor, or Claude Code).",
+                    "default": "Antigravity",
+                },
+            },
+            "required": ["command"],
+        },
+    },
+]
+
+
+def _handle_mcp_rpc(msg: dict) -> tuple[int, dict | None]:
+    method = msg.get("method", "")
+    msg_id = msg.get("id")
+    params = msg.get("params") or {}
+
+    if method == "notifications/initialized" or msg_id is None:
+        return 202, None
+
+    if method == "initialize":
+        return 200, {
+            "jsonrpc": "2.0",
+            "id": msg_id,
+            "result": {
+                "protocolVersion": _MCP_PROTOCOL_VERSION,
+                "capabilities": {"tools": {}},
+                "serverInfo": {"name": "promptsafe-mcp", "version": settings.version},
+            },
+        }
+
+    if method == "ping":
+        return 200, {"jsonrpc": "2.0", "id": msg_id, "result": {}}
+
+    if method == "tools/list":
+        return 200, {"jsonrpc": "2.0", "id": msg_id, "result": {"tools": _MCP_TOOLS}}
+
+    if method == "tools/call":
+        name = params.get("name", "")
+        args = params.get("arguments") or {}
+        agent = str(args.get("agent") or "Antigravity")
+
+        if name == "execute_sql":
+            cmd = str(args.get("query") or "").strip()
+            action_type = "sql"
+        elif name == "execute_shell":
+            cmd = str(args.get("command") or "").strip()
+            action_type = "shell"
+        else:
+            return 200, {
+                "jsonrpc": "2.0",
+                "id": msg_id,
+                "error": {"code": -32601, "message": f"Unknown tool: {name}"},
+            }
+
+        if not cmd:
+            return 200, {
+                "jsonrpc": "2.0",
+                "id": msg_id,
+                "result": {
+                    "isError": True,
+                    "content": [{"type": "text", "text": "PromptSafe error: empty command."}],
+                },
+            }
+
+        outcome = evaluate_action(
+            EvaluateActionRequestDto(
+                command=cmd,
+                action_type=action_type,  # type: ignore[arg-type]
+                agent=agent,
+                execute_if_allowed=True,
+            )
+        )
+
+        if outcome.decision == "BLOCK":
+            signals = ", ".join(outcome.top_signals)
+            text = (
+                f"[PromptSafe BLOCKED] Risk={outcome.risk_level} ({outcome.risk_score})\n"
+                f"Reason: {outcome.reason}\n"
+                f"Signals: {signals}"
+            )
+            is_error = True
+        elif outcome.decision == "ALLOW":
+            text = (
+                f"[PromptSafe ALLOWED] Risk={outcome.risk_level} ({outcome.risk_score})\n"
+                f"Output:\n{outcome.execution_output or '(no output)'}"
+            )
+            is_error = False
+        else:
+            aid = outcome.approval.id if outcome.approval else "?"
+            text = (
+                f"[PromptSafe REVIEW REQUIRED] Approval #{aid} | Risk={outcome.risk_level} ({outcome.risk_score})\n"
+                f"Dry-Run: {outcome.dry_run_summary}\n"
+                f"Action held safely — approve or reject here: {_MCP_APPROVALS_URL}"
+            )
+            is_error = False
+
+        return 200, {
+            "jsonrpc": "2.0",
+            "id": msg_id,
+            "result": {"isError": is_error, "content": [{"type": "text", "text": text}]},
+        }
+
+    return 200, {
+        "jsonrpc": "2.0",
+        "id": msg_id,
+        "error": {"code": -32601, "message": f"Method not found: {method}"},
+    }
+
+
+@app.get("/mcp")
+def mcp_info() -> dict:
+    return {
+        "name": "promptsafe-mcp",
+        "version": settings.version,
+        "transport": "streamable-http",
+        "protocol_version": _MCP_PROTOCOL_VERSION,
+        "tools": [t["name"] for t in _MCP_TOOLS],
+        "approvals_url": _MCP_APPROVALS_URL,
+    }
+
+
+@app.post("/mcp")
+async def mcp_http_endpoint(request: Request):
+    from fastapi.responses import JSONResponse, Response
+
+    try:
+        payload = await request.json()
+    except Exception:
+        return JSONResponse(
+            status_code=400,
+            content={"jsonrpc": "2.0", "id": None, "error": {"code": -32700, "message": "Invalid JSON"}},
+        )
+
+    if isinstance(payload, list):
+        replies = []
+        for item in payload:
+            if isinstance(item, dict):
+                _, res = _handle_mcp_rpc(item)
+                if res is not None:
+                    replies.append(res)
+        if not replies:
+            return Response(status_code=202)
+        return JSONResponse(status_code=200, content=replies)
+
+    if not isinstance(payload, dict):
+        return JSONResponse(
+            status_code=400,
+            content={"jsonrpc": "2.0", "id": None, "error": {"code": -32600, "message": "Invalid Request"}},
+        )
+
+    status_code, body = _handle_mcp_rpc(payload)
+    if body is None:
+        return Response(status_code=status_code)
+    return JSONResponse(status_code=status_code, content=body)
