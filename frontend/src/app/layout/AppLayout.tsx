@@ -95,9 +95,10 @@ export function AppLayout() {
   };
 
   useEffect(() => {
+    if (!isAuthenticated) return;
     const disconnect = liveEventsClient.connect();
     return () => disconnect();
-  }, []);
+  }, [isAuthenticated]);
 
   useEffect(() => {
     if (!isAuthenticated) return;
@@ -226,22 +227,22 @@ export function AppLayout() {
                 </div>
               </>
             ) : (
-              <>
+              <div className="hidden sm:flex items-center gap-2.5">
                 <button
                   type="button"
                   onClick={() => navigate('/login')}
-                  className="btn-outline px-4 py-2 text-[13px]"
+                  className="btn-outline px-4 py-2 text-[13px] whitespace-nowrap"
                 >
                   Sign In
                 </button>
                 <button
                   type="button"
                   onClick={() => navigate('/signup')}
-                  className="btn-solid px-4 py-2 text-[13px]"
+                  className="btn-solid px-4 py-2 text-[13px] whitespace-nowrap"
                 >
                   Create Account
                 </button>
-              </>
+              </div>
             )}
 
             <button
