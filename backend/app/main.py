@@ -484,6 +484,58 @@ _MCP_TOOLS: list[dict] = [
             "required": ["command"],
         },
     },
+    {
+        "name": "list_pending_approvals",
+        "description": "List all pending PromptSafe approval cards waiting for human review, including risk score and dry-run impact.",
+        "inputSchema": {"type": "object", "properties": {}},
+    },
+    {
+        "name": "approve_action",
+        "description": (
+            "Create a pre-execution backup snapshot and execute a pending PromptSafe approval card. "
+            "IMPORTANT: ONLY call this tool after the human user explicitly confirms approval in chat."
+        ),
+        "inputSchema": {
+            "type": "object",
+            "properties": {
+                "approval_id": {"type": "integer", "description": "Numeric ID of the pending approval card."}
+            },
+            "required": ["approval_id"],
+        },
+    },
+    {
+        "name": "reject_action",
+        "description": (
+            "Reject a pending PromptSafe approval card without executing the command. "
+            "IMPORTANT: ONLY call this tool after the human user explicitly confirms rejection in chat."
+        ),
+        "inputSchema": {
+            "type": "object",
+            "properties": {
+                "approval_id": {"type": "integer", "description": "Numeric ID of the pending approval card."}
+            },
+            "required": ["approval_id"],
+        },
+    },
+    {
+        "name": "rollback_snapshot",
+        "description": (
+            "Restore the database or workspace back to a saved pre-execution snapshot (1-Click Rollback). "
+            "IMPORTANT: ONLY call after explicit human user confirmation."
+        ),
+        "inputSchema": {
+            "type": "object",
+            "properties": {
+                "snapshot_id": {"type": "integer", "description": "Numeric ID of the snapshot to restore."}
+            },
+            "required": ["snapshot_id"],
+        },
+    },
+    {
+        "name": "verify_audit_chain",
+        "description": "Verify the full SHA-256 tamper-evident hash chain of the PromptSafe audit log.",
+        "inputSchema": {"type": "object", "properties": {}},
+    },
 ]
 
 
@@ -516,6 +568,81 @@ def _handle_mcp_rpc(msg: dict) -> tuple[int, dict | None]:
         name = params.get("name", "")
         args = params.get("arguments") or {}
         agent = str(args.get("agent") or "Antigravity")
+
+        if name == "list_pending_approvals":
+            pending = get_pending_approvals()
+            if not pending:
+                text = "No pending approvals in PromptSafe right now."
+            else:
+                lines = [
+                    f"- Approval #{a.id}: {a.title} | Risk={a.risk_level} ({a.risk_score}) | {a.dry_run_summary}"
+                    for a in pending
+                ]
+                text = f"Pending PromptSafe Approvals ({len(pending)}):\n" + "\n".join(lines)
+            return 200, {
+                "jsonrpc": "2.0",
+                "id": msg_id,
+                "result": {"isError": False, "content": [{"type": "text", "text": text}]},
+            }
+
+        if name == "approve_action":
+            aid = int(args.get("approval_id", 0))
+            try:
+                res = approve_action(aid)
+                text = (
+                    f"[PromptSafe APPROVED] Approval #{aid} executed safely.\n"
+                    f"Pre-execution Snapshot: #{res.snapshot_id}\n"
+                    f"Output: {res.execution_output or '(no output)'}\n"
+                    f"To undo anytime, call rollback_snapshot(snapshot_id={res.snapshot_id})."
+                )
+                is_error = False
+            except HTTPException as exc:
+                text = f"[PromptSafe ERROR] {exc.detail}"
+                is_error = True
+            return 200, {
+                "jsonrpc": "2.0",
+                "id": msg_id,
+                "result": {"isError": is_error, "content": [{"type": "text", "text": text}]},
+            }
+
+        if name == "reject_action":
+            aid = int(args.get("approval_id", 0))
+            try:
+                res = reject_action(aid)
+                text = f"[PromptSafe REJECTED] Approval #{aid} rejected safely. {res.execution_output or ''}".strip()
+                is_error = False
+            except HTTPException as exc:
+                text = f"[PromptSafe ERROR] {exc.detail}"
+                is_error = True
+            return 200, {
+                "jsonrpc": "2.0",
+                "id": msg_id,
+                "result": {"isError": is_error, "content": [{"type": "text", "text": text}]},
+            }
+
+        if name == "rollback_snapshot":
+            sid = int(args.get("snapshot_id", 0))
+            try:
+                restored = post_restore_snapshot(sid)
+                text = f"[PromptSafe ROLLBACK COMPLETE] Restored snapshot #{sid} ({restored.title})."
+                is_error = False
+            except HTTPException as exc:
+                text = f"[PromptSafe ERROR] {exc.detail}"
+                is_error = True
+            return 200, {
+                "jsonrpc": "2.0",
+                "id": msg_id,
+                "result": {"isError": is_error, "content": [{"type": "text", "text": text}]},
+            }
+
+        if name == "verify_audit_chain":
+            v = get_audit_verify()
+            text = f"[PromptSafe AUDIT CHAIN] state={v.state} | rows={v.rows} | broken_at_id={v.broken_at_id}"
+            return 200, {
+                "jsonrpc": "2.0",
+                "id": msg_id,
+                "result": {"isError": v.state != "verified", "content": [{"type": "text", "text": text}]},
+            }
 
         if name == "execute_sql":
             cmd = str(args.get("query") or "").strip()
@@ -568,7 +695,8 @@ def _handle_mcp_rpc(msg: dict) -> tuple[int, dict | None]:
             text = (
                 f"[PromptSafe REVIEW REQUIRED] Approval #{aid} | Risk={outcome.risk_level} ({outcome.risk_score})\n"
                 f"Dry-Run: {outcome.dry_run_summary}\n"
-                f"Action held safely — approve or reject here: {_MCP_APPROVALS_URL}"
+                f"Ask the user in chat to approve/reject (approve_action({aid}) / reject_action({aid})), "
+                f"or review on the web dashboard: {_MCP_APPROVALS_URL}"
             )
             is_error = False
 

@@ -204,7 +204,17 @@ class TestPromptSafeBackend(unittest.TestCase):
         self.assertEqual(init_res["result"]["serverInfo"]["name"], "promptsafe-mcp")
 
         _, tools_res = _handle_mcp_rpc({"jsonrpc": "2.0", "id": 2, "method": "tools/list", "params": {}})
-        self.assertEqual([t["name"] for t in tools_res["result"]["tools"]], ["execute_sql", "execute_shell"])
+        tool_names = [t["name"] for t in tools_res["result"]["tools"]]
+        for expected in (
+            "execute_sql",
+            "execute_shell",
+            "list_pending_approvals",
+            "approve_action",
+            "reject_action",
+            "rollback_snapshot",
+            "verify_audit_chain",
+        ):
+            self.assertIn(expected, tool_names)
 
         _, block_res = _handle_mcp_rpc({
             "jsonrpc": "2.0",
@@ -233,6 +243,22 @@ class TestPromptSafeBackend(unittest.TestCase):
         self.assertFalse(review_res["result"]["isError"])
         self.assertIn("REVIEW REQUIRED", review_res["result"]["content"][0]["text"])
         self.assertIn("prompt-safe-fyp.vercel.app/approvals", review_res["result"]["content"][0]["text"])
+
+        _, list_res = _handle_mcp_rpc({"jsonrpc": "2.0", "id": 6, "method": "tools/call", "params": {"name": "list_pending_approvals", "arguments": {}}})
+        self.assertIn("Pending PromptSafe Approvals", list_res["result"]["content"][0]["text"])
+        pending_id = get_pending_approvals()[0].id
+
+        _, app_res = _handle_mcp_rpc({"jsonrpc": "2.0", "id": 7, "method": "tools/call", "params": {"name": "approve_action", "arguments": {"approval_id": pending_id}}})
+        self.assertIn("APPROVED", app_res["result"]["content"][0]["text"])
+
+        snap_id = get_snapshots()[0].id
+        _, rb_res = _handle_mcp_rpc({"jsonrpc": "2.0", "id": 8, "method": "tools/call", "params": {"name": "rollback_snapshot", "arguments": {"snapshot_id": snap_id}}})
+        self.assertIn("ROLLBACK COMPLETE", rb_res["result"]["content"][0]["text"])
+
+        _, v_res = _handle_mcp_rpc({"jsonrpc": "2.0", "id": 9, "method": "tools/call", "params": {"name": "verify_audit_chain", "arguments": {}}})
+        self.assertIn("[PromptSafe AUDIT CHAIN] state=", v_res["result"]["content"][0]["text"])
+        # test_05 intentionally tampered with row 9 in the shared temp DB
+        self.assertIn("state=broken", v_res["result"]["content"][0]["text"])
 
 
 if __name__ == "__main__":
