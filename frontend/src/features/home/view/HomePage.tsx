@@ -3,7 +3,6 @@ import { useNavigate } from 'react-router-dom';
 import { usePromptComposerViewModel } from '../viewmodel/usePromptComposerViewModel';
 import { useAuth } from '@/features/auth/AuthContext';
 import { StatusPill } from '@/shared/components/StatusPill';
-import { ParticleFieldCanvas } from '@/shared/components/ParticleFieldCanvas';
 import { PromptSafeLogoMark } from '@/app/layout/AppLayout';
 import { FeatureShowcaseCards } from './FeatureShowcaseCards';
 import { GetMcpModal, getRemoteMcpUrl } from './GetMcpModal';
@@ -89,50 +88,44 @@ export function HomePage() {
 
   return (
     <div className="animate-viewFadeIn">
-      {/* Antigravity-Style Centered Hero with Typewriter Intro & Centered->Cursor Particle Field */}
-      <section className="relative overflow-hidden min-h-[calc(100vh-108px)] flex items-center justify-center px-4 sm:px-8 py-16">
-        <ParticleFieldCanvas
-          mode="hero"
-          revealed={typed.done}
-          className="absolute inset-0 w-full h-full"
-        />
+      {/* Clean Architectural Hero (no distracting floating particles) */}
+      <section className="relative overflow-hidden py-20 sm:py-28 lg:py-32 px-4 sm:px-8 flex items-center justify-center">
+        <div aria-hidden="true" className="hero-grid-bg pointer-events-none absolute inset-0" />
 
-        <div className="relative z-10 max-w-3xl mx-auto text-center space-y-7">
-          <div
-            className={`inline-flex items-center gap-2.5 text-[19px] font-medium tracking-[-0.02em] text-iceText transition-all duration-700 ${
-              typed.done ? 'opacity-100 translate-y-0' : 'opacity-0 translate-y-2'
-            }`}
-          >
-            <PromptSafeLogoMark className="w-7 h-7" />
-            <span>PromptSafe</span>
+        <div className="relative z-10 max-w-4xl mx-auto text-center space-y-6 sm:space-y-7">
+          <div className="inline-flex items-center gap-2.5 px-3.5 py-1.5 rounded-full bg-white/90 border border-[#E8EAED] shadow-sm text-[13px] font-medium text-[#111318]">
+            <PromptSafeLogoMark className="w-4 h-4" />
+            <span>Pre-Execution Safety Layer &middot; Remote MCP</span>
           </div>
 
           <h1
             aria-label={`${HERO_LINE_1} ${HERO_LINE_2}`}
-            className="text-4xl sm:text-5xl md:text-[60px] font-medium tracking-[-0.035em] leading-[1.08] text-[#111318] min-h-[2.25em]"
+            className="font-display text-4xl sm:text-5xl md:text-[64px] font-bold tracking-[-0.035em] leading-[1.06] text-[#111318] min-h-[2.15em]"
           >
             <span aria-hidden="true">
               {typed.line1}
               {!typed.hasBreak && !typed.done && (
-                <span className="inline-block align-middle ml-1.5 w-[3px] h-[0.95em] rounded-full bg-gradient-to-b from-[#2563EB] via-[#8B5CF6] via-60% to-[#EA4335] shadow-[0_0_10px_rgba(99,102,241,0.55)]" />
+                <span className="inline-block align-middle ml-1.5 w-[3px] h-[0.88em] rounded-full bg-[#2563EB]" />
               )}
               {typed.hasBreak && (
                 <>
                   <br />
                   {typed.line2}
                   {!typed.done && (
-                    <span className="inline-block align-middle ml-1.5 w-[3px] h-[0.95em] rounded-full bg-gradient-to-b from-[#2563EB] via-[#8B5CF6] via-60% to-[#EA4335] shadow-[0_0_10px_rgba(99,102,241,0.55)]" />
+                    <span className="inline-block align-middle ml-1.5 w-[3px] h-[0.88em] rounded-full bg-[#2563EB]" />
                   )}
                 </>
               )}
             </span>
           </h1>
 
-          <div
-            className={`flex flex-wrap items-center justify-center gap-3 pt-1 transition-all duration-700 delay-100 ${
-              typed.done ? 'opacity-100 translate-y-0' : 'opacity-0 translate-y-3 pointer-events-none'
-            }`}
-          >
+          <p className="max-w-2xl mx-auto text-sm sm:text-base text-iceMuted leading-relaxed">
+            Intercept every SQL, Bash, and Windows PowerShell command before it runs — combining
+            deterministic policy rules, offline ML risk scoring, isolated sandbox dry-runs, and
+            1-click rollback.
+          </p>
+
+          <div className="flex flex-wrap items-center justify-center gap-3 pt-1">
             {isAuthenticated ? (
               <>
                 <button
@@ -180,26 +173,29 @@ export function HomePage() {
                 </button>
                 <button
                   type="button"
-                  onClick={() => navigate('/login')}
+                  onClick={() => navigate('/how-it-works')}
                   className="btn-outline px-7 py-3 text-sm"
                 >
-                  Sign In
+                  How It Works
+                </button>
+                <button
+                  type="button"
+                  onClick={() => navigate('/case-studies')}
+                  className="btn-outline px-7 py-3 text-sm"
+                >
+                  Case Studies
                 </button>
               </>
             )}
           </div>
 
-          <div
-            className={`pt-2 flex justify-center transition-all duration-700 delay-200 ${
-              typed.done ? 'opacity-100 translate-y-0' : 'opacity-0 translate-y-3 pointer-events-none'
-            }`}
-          >
+          <div className="pt-2 flex justify-center">
             <button
               type="button"
-              onClick={scrollToSimulator}
-              className="inline-flex items-center gap-3 px-4 py-2 rounded-full bg-[#F8F9FA]/95 border border-[#E8EAED] hover:border-[#DADCE0] text-xs sm:text-[13px] text-iceMuted transition-all shadow-sm"
+              onClick={() => navigate(isAuthenticated ? '/how-it-works' : '/case-studies')}
+              className="inline-flex items-center gap-3 px-4 py-2 rounded-full bg-[#F8F9FA] border border-[#E8EAED] hover:border-[#DADCE0] text-xs sm:text-[13px] text-iceMuted transition-all shadow-sm"
             >
-              <span className="inline-flex items-center gap-1.5 font-medium text-iceText">
+              <span className="inline-flex items-center gap-1.5 font-medium text-[#111318]">
                 <span className="w-2 h-2 rounded-full bg-[#2563EB]" />
                 <span>Antigravity</span>
                 <span className="text-iceMuted">&middot;</span>
@@ -208,9 +204,9 @@ export function HomePage() {
                 <span>Claude Code</span>
               </span>
               <span className="hidden sm:inline text-iceMuted">
-                Connect via PromptSafe MCP with offline ML risk checks
+                {isAuthenticated ? 'Explore 6-stage pipeline' : 'Read research & case studies'}
               </span>
-              <span className="w-6 h-6 rounded-full bg-white border border-[#E8EAED] flex items-center justify-center text-iceText">
+              <span className="w-6 h-6 rounded-full bg-white border border-[#E8EAED] flex items-center justify-center text-[#111318]">
                 &rarr;
               </span>
             </button>

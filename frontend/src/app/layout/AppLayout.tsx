@@ -9,13 +9,17 @@ import { approvalRepository } from '@/features/approvals/model/approval.reposito
 import { snapshotRepository } from '@/features/snapshots/model/snapshot.repository';
 import { liveEventsClient } from '@/core/realtime/liveEventsClient';
 import { ToastStack } from '@/shared/components/ToastStack';
-import { ParticleFieldCanvas } from '@/shared/components/ParticleFieldCanvas';
 import { useDbRefresh } from '@/shared/components/useDbRefresh';
 
-const links = [
+const publicLinks = [
   { to: '/', label: 'Overview' },
+  { to: '/how-it-works', label: 'How It Works' },
+  { to: '/case-studies', label: 'Case Studies' },
+];
+
+const workspaceLinks = [
   { to: '/approvals', label: 'Approvals' },
-  { to: '/backups', label: 'Backups & Restore' },
+  { to: '/backups', label: 'Backups' },
   { to: '/activity', label: 'Activity Log' },
 ];
 
@@ -82,6 +86,8 @@ export function AppLayout() {
   const location = useLocation();
   const navigate = useNavigate();
 
+  const visibleLinks = isAuthenticated ? [...publicLinks, ...workspaceLinks] : publicLinks;
+
   const initials = (user?.full_name || user?.email || 'U')
     .split(/\s+/)
     .slice(0, 2)
@@ -117,8 +123,7 @@ export function AppLayout() {
     };
   }, [refresh, isAuthenticated]);
 
-  const runtimeLabel =
-    runtime === 'docker_postgres' ? 'Docker + PostgreSQL' : 'Local SQLite';
+  const runtimeLabel = runtime === 'docker_postgres' ? 'Docker + PG' : 'SQLite';
   const switchRuntime = () => {
     toggleRuntime();
     show(
@@ -131,83 +136,60 @@ export function AppLayout() {
   const isHome = location.pathname === '/';
 
   return (
-    <div className="min-h-screen bg-white text-iceText relative flex flex-col">
-      {!isHome && (
-        <div className="fixed inset-0 z-0 pointer-events-none">
-          <ParticleFieldCanvas mode="ambient" className="w-full h-full" />
-        </div>
-      )}
-
-      {/* Top Navigation Bar (Antigravity Style) */}
-      <header className="sticky top-0 z-40 bg-white/90 backdrop-blur-md border-b border-midnightBorder">
-        <div className="max-w-7xl mx-auto px-4 sm:px-6 h-16 flex items-center justify-between gap-4">
-          <div className="flex items-center gap-8">
+    <div className={`min-h-screen text-iceText relative flex flex-col ${isHome ? 'bg-white' : 'page-subtle-bg'}`}>
+      {/* Top Navigation Bar */}
+      <header className="sticky top-0 z-40 bg-white/92 backdrop-blur-md border-b border-midnightBorder">
+        <div className="max-w-7xl mx-auto px-4 sm:px-6 h-16 flex items-center justify-between gap-3">
+          <div className="flex items-center gap-5 lg:gap-7 min-w-0">
             <NavLink
               to="/"
-              className="flex items-center gap-2.5 text-[16px] font-semibold tracking-[-0.02em] text-iceText"
+              className="flex items-center gap-2.5 text-[16px] font-display font-bold tracking-[-0.02em] text-[#111318] shrink-0"
             >
               <PromptSafeLogoMark className="w-6 h-6" />
               <span>PromptSafe</span>
             </NavLink>
 
-            {isAuthenticated && (
-              <nav className="hidden md:flex items-center gap-1" aria-label="Workspace Navigation">
-                {links.map((link) => (
-                  <NavLink
-                    key={link.to}
-                    to={link.to}
-                    end={link.to === '/'}
-                    className={({ isActive }) =>
-                      `px-3.5 py-2 rounded-full text-[13.5px] transition-colors flex items-center gap-1.5 ${
-                        isActive
-                          ? 'text-iceText font-semibold bg-midnightPanel'
-                          : 'text-iceMuted font-medium hover:text-iceText hover:bg-midnightPanel/60'
-                      }`
-                    }
-                  >
-                    <span>{link.label}</span>
-                    {link.to === '/approvals' && counts.approvals > 0 && (
-                      <span className="px-1.5 py-0.2 rounded-full bg-[#111318] text-white font-mono text-[10px] font-semibold leading-4">
-                        {counts.approvals}
-                      </span>
-                    )}
-                    {link.to === '/backups' && counts.snapshots > 0 && (
-                      <span className="font-mono text-[11px] text-iceMuted">
-                        {counts.snapshots}
-                      </span>
-                    )}
-                  </NavLink>
-                ))}
-              </nav>
-            )}
+            <nav className="hidden lg:flex items-center gap-0.5" aria-label="Primary Navigation">
+              {visibleLinks.map((link) => (
+                <NavLink
+                  key={link.to}
+                  to={link.to}
+                  end={link.to === '/'}
+                  className={({ isActive }) =>
+                    `px-3 py-1.5 rounded-full text-[13px] whitespace-nowrap transition-colors flex items-center gap-1.5 ${
+                      isActive
+                        ? 'text-[#111318] font-semibold bg-midnightPanel'
+                        : 'text-iceMuted font-medium hover:text-[#111318] hover:bg-midnightPanel/60'
+                    }`
+                  }
+                >
+                  <span>{link.label}</span>
+                  {link.to === '/approvals' && counts.approvals > 0 && (
+                    <span className="px-1.5 rounded-full bg-[#111318] text-white font-mono text-[10px] font-semibold leading-4">
+                      {counts.approvals}
+                    </span>
+                  )}
+                  {link.to === '/backups' && counts.snapshots > 0 && (
+                    <span className="font-mono text-[11px] text-iceMuted">{counts.snapshots}</span>
+                  )}
+                </NavLink>
+              ))}
+            </nav>
           </div>
 
-          <div className="flex items-center gap-2.5">
+          <div className="flex items-center gap-2 shrink-0">
             {isAuthenticated ? (
               <>
                 <button
                   type="button"
                   onClick={switchRuntime}
                   title="Switch between Docker + PostgreSQL and Local SQLite Fallback"
-                  className="hidden sm:inline-flex items-center gap-2 px-4 py-2 rounded-full bg-[#F1F3F4] hover:bg-[#E8EAED] text-[13px] font-medium text-iceText transition-colors"
+                  className="hidden sm:inline-flex items-center gap-2 px-3.5 py-1.5 rounded-full bg-[#F1F3F4] hover:bg-[#E8EAED] text-[12.5px] font-medium text-iceText transition-colors whitespace-nowrap"
                 >
                   <span className="relative flex w-1.5 h-1.5">
                     <span className="ping-dot relative inline-flex rounded-full h-1.5 w-1.5 bg-iceCyan" />
                   </span>
                   <span>{runtimeLabel}</span>
-                </button>
-
-                <button
-                  type="button"
-                  onClick={() => navigate('/approvals')}
-                  className="hidden lg:inline-flex btn-solid px-4 py-2 text-[13px] items-center gap-2"
-                >
-                  <span>{env.useMocks ? 'MCP Demo' : 'MCP Live'}</span>
-                  {counts.approvals > 0 && (
-                    <span className="px-1.5 py-0.2 rounded-full bg-white/20 text-white font-mono text-[10px]">
-                      {counts.approvals}
-                    </span>
-                  )}
                 </button>
 
                 <div className="hidden sm:flex items-center gap-2 pl-2 border-l border-midnightBorder">
@@ -220,14 +202,14 @@ export function AppLayout() {
                   <button
                     type="button"
                     onClick={handleLogout}
-                    className="px-3 py-1.5 rounded-full text-xs font-medium text-iceMuted hover:text-[#111318] hover:bg-midnightPanel transition-colors"
+                    className="px-3 py-1.5 rounded-full text-xs font-medium text-iceMuted hover:text-[#111318] hover:bg-midnightPanel transition-colors whitespace-nowrap"
                   >
                     Sign out
                   </button>
                 </div>
               </>
             ) : (
-              <div className="hidden sm:flex items-center gap-2.5">
+              <div className="hidden sm:flex items-center gap-2">
                 <button
                   type="button"
                   onClick={() => navigate('/login')}
@@ -249,7 +231,7 @@ export function AppLayout() {
               type="button"
               onClick={() => setMobileOpen((v) => !v)}
               aria-label="Toggle navigation menu"
-              className="md:hidden p-2 rounded-full bg-[#F1F3F4] text-iceText"
+              className="lg:hidden p-2 rounded-full bg-[#F1F3F4] text-iceText"
             >
               <svg className="w-4 h-4" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2">
                 {mobileOpen ? (
@@ -262,11 +244,11 @@ export function AppLayout() {
           </div>
         </div>
 
-        {/* Slim Announcement Bar (Antigravity Style) */}
+        {/* Slim Announcement Bar */}
         {bannerOpen && (
           <div className="border-t border-midnightBorder bg-[#F8F9FA] px-4 py-2">
             <div className="max-w-7xl mx-auto flex items-center justify-center gap-2.5 text-xs text-iceText relative pr-7">
-              <span className="px-2 py-0.5 rounded-full bg-[#111318] text-white font-semibold text-[10px] tracking-wide">
+              <span className="px-2 py-0.5 rounded-full bg-[#111318] text-white font-semibold text-[10px] tracking-wide shrink-0">
                 MCP
               </span>
               <span className="text-iceMuted sm:text-iceText truncate">
@@ -274,10 +256,10 @@ export function AppLayout() {
               </span>
               <button
                 type="button"
-                onClick={() => navigate('/approvals')}
-                className="hidden sm:inline-flex items-center gap-1 font-semibold text-iceText hover:text-iceCyan transition-colors shrink-0"
+                onClick={() => navigate(isAuthenticated ? '/approvals' : '/how-it-works')}
+                className="hidden sm:inline-flex items-center gap-1 font-semibold text-[#111318] hover:text-iceCyan transition-colors shrink-0"
               >
-                <span>Review queue &rarr;</span>
+                <span>{isAuthenticated ? 'Review queue' : 'How it works'} &rarr;</span>
               </button>
               <button
                 type="button"
@@ -291,73 +273,81 @@ export function AppLayout() {
           </div>
         )}
 
-        {/* Mobile Nav Drawer */}
+        {/* Responsive Mobile / Tablet Drawer */}
         {mobileOpen && (
-          <div className="md:hidden border-t border-midnightBorder bg-white px-4 py-3 space-y-1.5">
-            {isAuthenticated ? (
-              <>
-                {links.map((link) => (
-                  <NavLink
-                    key={link.to}
-                    to={link.to}
-                    end={link.to === '/'}
-                    onClick={() => setMobileOpen(false)}
-                    className={({ isActive }) =>
-                      `block px-4 py-2.5 rounded-xl text-sm font-medium ${
-                        isActive
-                          ? 'bg-midnightPanel text-iceText font-semibold'
-                          : 'text-iceMuted hover:bg-midnightPanel/60'
-                      }`
-                    }
+          <div className="lg:hidden border-t border-midnightBorder bg-white px-4 py-3 space-y-1.5 shadow-lg">
+            {visibleLinks.map((link) => (
+              <NavLink
+                key={link.to}
+                to={link.to}
+                end={link.to === '/'}
+                onClick={() => setMobileOpen(false)}
+                className={({ isActive }) =>
+                  `flex items-center justify-between px-4 py-2.5 rounded-xl text-sm font-medium ${
+                    isActive
+                      ? 'bg-midnightPanel text-[#111318] font-semibold'
+                      : 'text-iceMuted hover:bg-midnightPanel/60'
+                  }`
+                }
+              >
+                <span>{link.label}</span>
+                {link.to === '/approvals' && counts.approvals > 0 && (
+                  <span className="px-2 py-0.5 rounded-full bg-[#111318] text-white font-mono text-[10px]">
+                    {counts.approvals}
+                  </span>
+                )}
+              </NavLink>
+            ))}
+
+            <div className="pt-2 border-t border-midnightBorder space-y-1.5">
+              {isAuthenticated ? (
+                <>
+                  <button
+                    type="button"
+                    onClick={() => {
+                      switchRuntime();
+                      setMobileOpen(false);
+                    }}
+                    className="w-full text-left px-4 py-2.5 rounded-xl text-sm font-medium text-[#111318] bg-[#F1F3F4]"
                   >
-                    {link.label}
-                  </NavLink>
-                ))}
-                <button
-                  type="button"
-                  onClick={() => {
-                    switchRuntime();
-                    setMobileOpen(false);
-                  }}
-                  className="w-full text-left px-4 py-2.5 rounded-xl text-sm font-medium text-iceText bg-[#F1F3F4]"
-                >
-                  Sandbox: {runtimeLabel}
-                </button>
-                <button
-                  type="button"
-                  onClick={() => {
-                    handleLogout();
-                    setMobileOpen(false);
-                  }}
-                  className="w-full text-left px-4 py-2.5 rounded-xl text-sm font-medium text-red-600 hover:bg-red-50"
-                >
-                  Sign out ({user?.email})
-                </button>
-              </>
-            ) : (
-              <>
-                <button
-                  type="button"
-                  onClick={() => {
-                    navigate('/login');
-                    setMobileOpen(false);
-                  }}
-                  className="w-full text-left px-4 py-2.5 rounded-xl text-sm font-medium text-iceText hover:bg-midnightPanel"
-                >
-                  Sign In
-                </button>
-                <button
-                  type="button"
-                  onClick={() => {
-                    navigate('/signup');
-                    setMobileOpen(false);
-                  }}
-                  className="w-full text-left px-4 py-2.5 rounded-xl text-sm font-semibold bg-[#111318] text-white"
-                >
-                  Create Account
-                </button>
-              </>
-            )}
+                    Sandbox: {runtimeLabel}
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => {
+                      handleLogout();
+                      setMobileOpen(false);
+                    }}
+                    className="w-full text-left px-4 py-2.5 rounded-xl text-sm font-medium text-red-600 hover:bg-red-50"
+                  >
+                    Sign out ({user?.email})
+                  </button>
+                </>
+              ) : (
+                <div className="grid grid-cols-2 gap-2 pt-1">
+                  <button
+                    type="button"
+                    onClick={() => {
+                      navigate('/login');
+                      setMobileOpen(false);
+                    }}
+                    className="btn-outline py-2.5 text-sm"
+                  >
+                    Sign In
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => {
+                      navigate('/signup');
+                      setMobileOpen(false);
+                    }}
+                    className="btn-solid py-2.5 text-sm"
+                  >
+                    Create Account
+                  </button>
+                </div>
+              )}
+            </div>
           </div>
         )}
       </header>
@@ -366,20 +356,20 @@ export function AppLayout() {
         {isHome ? (
           <Outlet />
         ) : (
-          <div className="max-w-5xl mx-auto px-4 sm:px-8 py-10">
+          <div className="max-w-5xl mx-auto px-4 sm:px-8 py-10 sm:py-12">
             <Outlet />
           </div>
         )}
       </main>
 
-      <footer className="relative z-10 border-t border-midnightBorder bg-white/90 backdrop-blur-sm">
-        <div className="max-w-7xl mx-auto px-4 sm:px-6 py-5 flex flex-col sm:flex-row items-center justify-between gap-2 text-xs text-iceMuted">
-          <div className="flex items-center gap-2">
-            <PromptSafeLogoMark className="w-4 h-4" />
+      <footer className="relative z-10 border-t border-midnightBorder bg-white">
+        <div className="max-w-7xl mx-auto px-4 sm:px-6 py-5 flex flex-col sm:flex-row items-center justify-between gap-2 text-xs text-iceMuted text-center sm:text-left">
+          <div className="flex flex-wrap items-center justify-center sm:justify-start gap-2">
+            <PromptSafeLogoMark className="w-4 h-4 shrink-0" />
             <span>
-              Developed by <strong className="font-medium text-iceText">Ayesha Sohail</strong>,{' '}
-              <strong className="font-medium text-iceText">Minahil Ayaz</strong> &amp;{' '}
-              <strong className="font-medium text-iceText">Warisha Mateen</strong>
+              Developed by <strong className="font-medium text-[#111318]">Ayesha Sohail</strong>,{' '}
+              <strong className="font-medium text-[#111318]">Minahil Ayaz</strong> &amp;{' '}
+              <strong className="font-medium text-[#111318]">Warisha Mateen</strong>
             </span>
           </div>
           <span>Supervised by Dr. Aqsa Aslam &middot; PromptSafe FYP</span>
