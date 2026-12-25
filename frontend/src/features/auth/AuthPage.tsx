@@ -155,6 +155,28 @@ export function AuthPage({ mode }: AuthPageProps) {
           ? 'Create your account'
           : 'Sign in to PromptSafe';
 
+  const noticeBanner = error ? (
+    <div
+      role="alert"
+      className="flex items-start justify-between gap-3 px-4 py-3 rounded-2xl bg-[#111318] border border-[#232730] text-white text-xs leading-relaxed shadow-sm"
+    >
+      <div className="flex items-start gap-2.5 min-w-0">
+        <span className="w-5 h-5 rounded-full bg-white/15 text-white font-mono text-[11px] font-bold flex items-center justify-center shrink-0 mt-0.5">
+          !
+        </span>
+        <span className="text-white/90 break-words">{error}</span>
+      </div>
+      <button
+        type="button"
+        onClick={() => setError(null)}
+        aria-label="Dismiss message"
+        className="text-white/55 hover:text-white text-sm leading-none shrink-0 px-0.5"
+      >
+        &times;
+      </button>
+    </div>
+  ) : null;
+
   return (
     <div className="min-h-[calc(100vh-140px)] flex items-center justify-center px-4 py-14 sm:py-16">
       <div className="w-full max-w-md rounded-3xl bg-white border border-midnightBorder shadow-xl p-7 sm:p-9 space-y-6">
@@ -205,11 +227,7 @@ export function AuthPage({ mode }: AuthPageProps) {
               />
             </div>
 
-            {error && (
-              <div className="px-3.5 py-2.5 rounded-xl bg-red-50 border border-red-200 text-xs text-red-700">
-                {error}
-              </div>
-            )}
+            {noticeBanner}
 
             <button
               type="submit"
@@ -257,11 +275,7 @@ export function AuthPage({ mode }: AuthPageProps) {
               />
             </div>
 
-            {error && (
-              <div className="px-3.5 py-2.5 rounded-xl bg-red-50 border border-red-200 text-xs text-red-700">
-                {error}
-              </div>
-            )}
+            {noticeBanner}
 
             <button
               type="submit"
@@ -336,11 +350,7 @@ export function AuthPage({ mode }: AuthPageProps) {
               />
             </div>
 
-            {error && (
-              <div className="px-3.5 py-2.5 rounded-xl bg-red-50 border border-red-200 text-xs text-red-700">
-                {error}
-              </div>
-            )}
+            {noticeBanner}
 
             <button
               type="submit"
@@ -436,11 +446,7 @@ export function AuthPage({ mode }: AuthPageProps) {
                 />
               </div>
 
-              {error && (
-                <div className="px-3.5 py-2.5 rounded-xl bg-red-50 border border-red-200 text-xs text-red-700">
-                  {error}
-                </div>
-              )}
+              {noticeBanner}
 
               <button
                 type="submit"

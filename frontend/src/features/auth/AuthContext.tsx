@@ -259,7 +259,11 @@ export function AuthProvider({
     });
     const data = await res.json().catch(() => ({}));
     if (!res.ok) {
-      throw new Error(data?.detail || 'Could not send password reset OTP.');
+      const detail = typeof data?.detail === 'string' ? data.detail : '';
+      if (res.status === 404 && (!detail || detail === 'Not Found')) {
+        throw new Error('Password reset service is updating. Please try again in a moment.');
+      }
+      throw new Error(detail || 'Could not send password reset OTP.');
     }
     return (data.message as string) || `Password reset OTP sent to ${cleanEmail}.`;
   }, []);
