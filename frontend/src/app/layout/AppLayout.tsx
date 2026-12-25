@@ -23,68 +23,68 @@ const workspaceLinks = [
   { to: '/activity', label: 'Activity Log' },
 ];
 
-export function PromptSafeLogoMark({ className = 'w-8 h-6' }: { className?: string }) {
+export function PromptSafeLogoMark({ className = 'h-8 w-auto' }: { className?: string }) {
   const uid = useId().replace(/:/g, '');
   const maskId = `psm-logo-mask-${uid}`;
 
   return (
     <svg
       className={className}
-      viewBox="0 0 128 100"
+      viewBox="10 10 108 80"
       fill="none"
       aria-hidden="true"
       preserveAspectRatio="xMidYMid meet"
     >
       <defs>
         <mask id={maskId}>
-          <rect width="128" height="100" fill="black" />
+          <rect x="0" y="0" width="128" height="100" fill="black" />
           <g fill="none" strokeLinecap="butt" strokeLinejoin="round">
             {/* Base weave: P upper arch, U bottom bowl, M right arch */}
             <path
               d="M 17.5 56 V 33 A 15.5 15.5 0 0 1 48.5 33"
               stroke="white"
-              strokeWidth="10.5"
+              strokeWidth="11.8"
             />
             <path
               d="M 48.5 46 V 67 A 15.5 15.5 0 0 0 79.5 67"
               stroke="white"
-              strokeWidth="10.5"
+              strokeWidth="11.8"
             />
             <path
               d="M 79.5 53 V 33 A 15.5 15.5 0 0 1 110.5 33 V 87.75"
               stroke="white"
-              strokeWidth="10.5"
+              strokeWidth="11.8"
             />
 
             {/* Mid weave: P lower flowing waist */}
             <path
               d="M 17.5 69 C 17.5 56, 25 49, 34.5 49 C 41.5 49, 46 47.5, 50.5 42"
               stroke="black"
-              strokeWidth="16.9"
+              strokeWidth="17.8"
               strokeLinecap="round"
             />
             <path
               d="M 17.5 87.75 V 69 C 17.5 56, 25 49, 34.5 49 C 41.5 49, 46 47.5, 50.5 42"
               stroke="white"
-              strokeWidth="10.5"
+              strokeWidth="11.8"
             />
 
             {/* Top weave: S centerpiece ribbon */}
             <path
               d="M 55 19 A 15.5 15.5 0 0 0 48.5 33 C 48.5 48, 79.5 51, 79.5 67"
               stroke="black"
-              strokeWidth="16.9"
+              strokeWidth="17.8"
               strokeLinecap="butt"
             />
             <path
               d="M 79.5 33 A 15.5 15.5 0 0 0 48.5 33 C 48.5 48, 79.5 51, 79.5 67"
               stroke="white"
-              strokeWidth="10.5"
+              strokeWidth="11.8"
             />
           </g>
         </mask>
       </defs>
-      <rect width="128" height="100" fill="currentColor" mask={`url(#${maskId})`} />
+      <rect x="0" y="0" width="128" height="100" fill="currentColor" mask={`url(#${maskId})`} />
     </svg>
   );
 }
@@ -160,10 +160,16 @@ export function AppLayout() {
           <div className="flex items-center gap-5 lg:gap-7 min-w-0">
             <NavLink
               to="/"
-              className="flex items-center gap-2.5 text-[16px] font-display font-bold tracking-[-0.02em] text-[#111318] shrink-0"
+              className="flex items-center gap-2.5 text-[#111318] shrink-0"
             >
-              <PromptSafeLogoMark className="w-8 h-6 text-[#111318]" />
-              <span>PromptSafe</span>
+              <PromptSafeLogoMark className="h-7 sm:h-8 w-auto text-[#111318] shrink-0" />
+              <span className="font-display text-[19px] sm:text-[21px] tracking-[-0.035em] leading-none">
+                <span className="font-bold text-[#111318]">Prompt</span>
+                <span className="font-normal text-[#5F6368]">Safe</span>
+              </span>
+              <span className="hidden sm:inline-flex font-mono text-[10px] font-semibold px-1.5 py-0.5 rounded bg-[#F1F3F4] border border-[#E8EAED] text-[#4A505C]">
+                MCP
+              </span>
             </NavLink>
 
             <nav className="hidden lg:flex items-center gap-0.5" aria-label="Primary Navigation">
@@ -382,7 +388,7 @@ export function AppLayout() {
       <footer className="relative z-10 border-t border-midnightBorder bg-white">
         <div className="max-w-7xl mx-auto px-4 sm:px-6 py-5 flex flex-col sm:flex-row items-center justify-between gap-2 text-xs text-iceMuted text-center sm:text-left">
           <div className="flex flex-wrap items-center justify-center sm:justify-start gap-2">
-            <PromptSafeLogoMark className="w-5 h-4 shrink-0 text-[#111318]" />
+            <PromptSafeLogoMark className="h-5 w-auto shrink-0 text-[#111318]" />
             <span>
               Developed by <strong className="font-medium text-[#111318]">Ayesha Sohail</strong>,{' '}
               <strong className="font-medium text-[#111318]">Minahil Ayaz</strong> &amp;{' '}
