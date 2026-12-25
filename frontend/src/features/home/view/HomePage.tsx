@@ -120,7 +120,7 @@ export function HomePage() {
           </h1>
 
           <p className="max-w-2xl mx-auto text-sm sm:text-base text-iceMuted leading-relaxed">
-            Intercept every SQL, Bash, and Windows PowerShell command before it runs — combining
+            Intercept every SQL, Bash, and Windows PowerShell command before it runs, combining
             deterministic policy rules, offline ML risk scoring, isolated sandbox dry-runs, and
             1-click rollback.
           </p>
@@ -460,7 +460,7 @@ export function HomePage() {
                 </span>
               </div>
               <p className="text-xs text-iceMuted leading-relaxed">
-                Connect Antigravity, Cursor, or Claude Code directly with one live HTTPS link — no
+                Connect Antigravity, Cursor, or Claude Code directly with one live HTTPS link. No
                 Python, Docker, or local files needed.
               </p>
               <pre className="p-3.5 rounded-xl bg-white border border-midnightBorder font-mono text-[11px] text-iceText overflow-x-auto leading-relaxed">

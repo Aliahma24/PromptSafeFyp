@@ -69,7 +69,7 @@ const benefits = [
   },
   {
     title: 'Works Directly Inside Your IDE',
-    desc: 'Connect once via one HTTPS Remote MCP link across Antigravity, Cursor, and Claude Code — zero local backend or Docker setup needed.',
+    desc: 'Connect once via one HTTPS Remote MCP link across Antigravity, Cursor, and Claude Code with zero local backend or Docker setup needed.',
   },
 ];
 
