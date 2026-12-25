@@ -110,16 +110,26 @@ class AuthResponseDto(BaseModel):
     user: AuthUserDto | None = None
     otp_required: bool = False
     email: str | None = None
-    purpose: Literal["login", "signup"] | None = None
+    purpose: Literal["login", "signup", "reset"] | None = None
     message: str | None = None
 
 
 class AuthVerifyOtpDto(BaseModel):
     email: str = Field(..., min_length=5, max_length=200)
-    purpose: Literal["login", "signup"]
+    purpose: Literal["login", "signup", "reset"]
     code: str = Field(..., min_length=6, max_length=6)
 
 
 class AuthResendOtpDto(BaseModel):
     email: str = Field(..., min_length=5, max_length=200)
-    purpose: Literal["login", "signup"]
+    purpose: Literal["login", "signup", "reset"]
+
+
+class AuthForgotPasswordDto(BaseModel):
+    email: str = Field(..., min_length=5, max_length=200)
+
+
+class AuthResetPasswordDto(BaseModel):
+    email: str = Field(..., min_length=5, max_length=200)
+    code: str = Field(..., min_length=6, max_length=6)
+    new_password: str = Field(..., min_length=6, max_length=200)

@@ -299,6 +299,42 @@ class TestPromptSafeBackend(unittest.TestCase):
         self.assertEqual(final_user["id"], user["id"])
         self.assertTrue(bool(final_token))
 
+    def test_11_password_reset_otp_flow(self) -> None:
+        from app.auth import (
+            authenticate_user,
+            issue_password_reset_otp,
+            register_user,
+            verify_reset_otp_and_update_password,
+        )
+
+        register_user("Reset User", "reset.user@example.com", "OldPass123")
+
+        with self.assertRaises(LookupError):
+            issue_password_reset_otp("missing.user@example.com")
+
+        reset_otp = issue_password_reset_otp("reset.user@example.com")
+        self.assertEqual(len(reset_otp), 6)
+        self.assertTrue(reset_otp.isdigit())
+
+        wrong_otp = "000000" if reset_otp != "000000" else "999999"
+        with self.assertRaises(PermissionError):
+            verify_reset_otp_and_update_password("reset.user@example.com", wrong_otp, "NewPass456")
+
+        user, token = verify_reset_otp_and_update_password(
+            "reset.user@example.com",
+            reset_otp,
+            "NewPass456",
+        )
+        self.assertEqual(user["email"], "reset.user@example.com")
+        self.assertTrue(bool(token))
+
+        with self.assertRaises(PermissionError):
+            authenticate_user("reset.user@example.com", "OldPass123")
+
+        verified_user, verified_token = authenticate_user("reset.user@example.com", "NewPass456")
+        self.assertEqual(verified_user["id"], user["id"])
+        self.assertTrue(bool(verified_token))
+
 
 if __name__ == "__main__":
     unittest.main(verbosity=2)

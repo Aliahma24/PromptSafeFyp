@@ -9,7 +9,15 @@ interface AuthPageProps {
 }
 
 export function AuthPage({ mode }: AuthPageProps) {
-  const { login, register, verifyOtp, resendOtp, isAuthenticated } = useAuth();
+  const {
+    login,
+    register,
+    verifyOtp,
+    resendOtp,
+    requestPasswordReset,
+    resetPassword,
+    isAuthenticated,
+  } = useAuth();
   const { show } = useToast();
   const navigate = useNavigate();
   const [params] = useSearchParams();
@@ -18,6 +26,9 @@ export function AuthPage({ mode }: AuthPageProps) {
   const [email, setEmail] = useState('');
   const [password, setPassword] = useState('');
   const [otpStep, setOtpStep] = useState<{ email: string; purpose: 'login' | 'signup' } | null>(null);
+  const [resetStage, setResetStage] = useState<'none' | 'request' | 'verify'>('none');
+  const [newPassword, setNewPassword] = useState('');
+  const [confirmPassword, setConfirmPassword] = useState('');
   const [otpCode, setOtpCode] = useState('');
   const [cooldown, setCooldown] = useState(0);
   const [error, setError] = useState<string | null>(null);
@@ -46,7 +57,7 @@ export function AuthPage({ mode }: AuthPageProps) {
       const result = isSignup
         ? await register(fullName, email, password)
         : await login(email, password);
-      if (result.otpRequired && result.email && result.purpose) {
+      if (result.otpRequired && result.email && (result.purpose === 'login' || result.purpose === 'signup')) {
         setOtpStep({ email: result.email, purpose: result.purpose });
         setOtpCode('');
         setCooldown(30);
@@ -82,17 +93,67 @@ export function AuthPage({ mode }: AuthPageProps) {
     }
   };
 
+  const onRequestReset = async (e: FormEvent) => {
+    e.preventDefault();
+    setError(null);
+    setSubmitting(true);
+    try {
+      const msg = await requestPasswordReset(email);
+      setOtpCode('');
+      setNewPassword('');
+      setConfirmPassword('');
+      setCooldown(30);
+      setResetStage('verify');
+      show(msg);
+    } catch (err) {
+      setError(err instanceof Error ? err.message : 'Could not send reset OTP.');
+    } finally {
+      setSubmitting(false);
+    }
+  };
+
+  const onConfirmReset = async (e: FormEvent) => {
+    e.preventDefault();
+    setError(null);
+    if (newPassword !== confirmPassword) {
+      setError('Passwords do not match.');
+      return;
+    }
+    setSubmitting(true);
+    try {
+      await resetPassword(email, otpCode, newPassword);
+      show('Password updated! Signed in successfully.');
+      navigate(nextPath, { replace: true });
+    } catch (err) {
+      setError(err instanceof Error ? err.message : 'Password reset failed.');
+    } finally {
+      setSubmitting(false);
+    }
+  };
+
   const onResend = async () => {
-    if (!otpStep || cooldown > 0) return;
+    if (cooldown > 0) return;
+    const targetEmail = otpStep ? otpStep.email : email.trim().toLowerCase();
+    const purpose = otpStep ? otpStep.purpose : 'reset';
     setError(null);
     try {
-      const msg = await resendOtp(otpStep.email, otpStep.purpose);
+      const msg = await resendOtp(targetEmail, purpose);
       setCooldown(30);
       show(msg);
     } catch (err) {
       setError(err instanceof Error ? err.message : 'Could not resend OTP.');
     }
   };
+
+  const heading = otpStep
+    ? 'Verify your email'
+    : resetStage === 'request'
+      ? 'Reset your password'
+      : resetStage === 'verify'
+        ? 'Enter OTP & new password'
+        : isSignup
+          ? 'Create your account'
+          : 'Sign in to PromptSafe';
 
   return (
     <div className="min-h-[calc(100vh-140px)] flex items-center justify-center px-4 py-14 sm:py-16">
@@ -101,18 +162,20 @@ export function AuthPage({ mode }: AuthPageProps) {
           <div className="inline-flex items-center justify-center w-14 h-12 rounded-2xl bg-midnightPanel border border-midnightBorder mx-auto px-2">
             <PromptSafeLogoMark className="h-7 w-auto text-[#111318]" />
           </div>
-          <h1 className="text-2xl font-medium tracking-[-0.025em] text-[#111318]">
-            {otpStep
-              ? 'Verify your email'
-              : isSignup
-                ? 'Create your account'
-                : 'Sign in to PromptSafe'}
-          </h1>
+          <h1 className="text-2xl font-medium tracking-[-0.025em] text-[#111318]">{heading}</h1>
           <p className="text-xs sm:text-sm text-iceMuted leading-relaxed">
             {otpStep ? (
               <>
                 Enter the 6-digit OTP sent to{' '}
                 <strong className="text-[#111318]">{otpStep.email}</strong>.
+              </>
+            ) : resetStage === 'request' ? (
+              'Enter your registered email address and we will send a 6-digit OTP to reset your password.'
+            ) : resetStage === 'verify' ? (
+              <>
+                Enter the 6-digit OTP sent to{' '}
+                <strong className="text-[#111318]">{email.trim().toLowerCase()}</strong> and set a
+                new password.
               </>
             ) : isSignup ? (
               'Access the Command Simulator, Remote MCP setup, Approvals, Rollbacks, and Audit Log.'
@@ -177,6 +240,137 @@ export function AuthPage({ mode }: AuthPageProps) {
               </button>
             </div>
           </form>
+        ) : resetStage === 'request' ? (
+          <form onSubmit={onRequestReset} className="space-y-4">
+            <div className="space-y-1.5">
+              <label htmlFor="reset-email" className="block text-xs font-medium text-iceText">
+                Email address
+              </label>
+              <input
+                id="reset-email"
+                type="email"
+                required
+                value={email}
+                onChange={(e) => setEmail(e.target.value)}
+                placeholder="Enter your email address"
+                className="w-full px-4 py-2.5 rounded-xl bg-midnightPanel border border-midnightBorder text-sm text-[#111318] placeholder:text-iceMuted focus:outline-none focus:ring-2 focus:ring-[#111318]/15 focus:border-[#111318]"
+              />
+            </div>
+
+            {error && (
+              <div className="px-3.5 py-2.5 rounded-xl bg-red-50 border border-red-200 text-xs text-red-700">
+                {error}
+              </div>
+            )}
+
+            <button
+              type="submit"
+              disabled={submitting}
+              className="w-full btn-solid py-3 text-sm font-medium disabled:opacity-60"
+            >
+              {submitting ? 'Sending OTP...' : 'Send Reset OTP'}
+            </button>
+
+            <div className="text-center text-xs text-iceMuted pt-1 border-t border-midnightBorder">
+              <button
+                type="button"
+                onClick={() => {
+                  setResetStage('none');
+                  setError(null);
+                }}
+                className="font-semibold text-[#111318] hover:underline"
+              >
+                &larr; Back to sign in
+              </button>
+            </div>
+          </form>
+        ) : resetStage === 'verify' ? (
+          <form onSubmit={onConfirmReset} className="space-y-4">
+            <div className="space-y-1.5">
+              <label htmlFor="reset-otp" className="block text-xs font-medium text-iceText">
+                6-digit verification code
+              </label>
+              <input
+                id="reset-otp"
+                type="text"
+                inputMode="numeric"
+                autoComplete="one-time-code"
+                maxLength={6}
+                required
+                value={otpCode}
+                onChange={(e) => setOtpCode(e.target.value.replace(/\D/g, '').slice(0, 6))}
+                placeholder="000000"
+                className="w-full px-4 py-3 rounded-xl bg-midnightPanel border border-midnightBorder text-center font-mono text-2xl tracking-[0.45em] text-[#111318] placeholder:text-iceMuted/50 focus:outline-none focus:ring-2 focus:ring-[#111318]/15 focus:border-[#111318]"
+              />
+            </div>
+
+            <div className="space-y-1.5">
+              <label htmlFor="reset-new-pw" className="block text-xs font-medium text-iceText">
+                New password
+              </label>
+              <input
+                id="reset-new-pw"
+                type="password"
+                required
+                minLength={6}
+                value={newPassword}
+                onChange={(e) => setNewPassword(e.target.value)}
+                placeholder="Minimum 6 characters"
+                className="w-full px-4 py-2.5 rounded-xl bg-midnightPanel border border-midnightBorder text-sm text-[#111318] placeholder:text-iceMuted focus:outline-none focus:ring-2 focus:ring-[#111318]/15 focus:border-[#111318]"
+              />
+            </div>
+
+            <div className="space-y-1.5">
+              <label htmlFor="reset-confirm-pw" className="block text-xs font-medium text-iceText">
+                Confirm new password
+              </label>
+              <input
+                id="reset-confirm-pw"
+                type="password"
+                required
+                minLength={6}
+                value={confirmPassword}
+                onChange={(e) => setConfirmPassword(e.target.value)}
+                placeholder="Re-enter your new password"
+                className="w-full px-4 py-2.5 rounded-xl bg-midnightPanel border border-midnightBorder text-sm text-[#111318] placeholder:text-iceMuted focus:outline-none focus:ring-2 focus:ring-[#111318]/15 focus:border-[#111318]"
+              />
+            </div>
+
+            {error && (
+              <div className="px-3.5 py-2.5 rounded-xl bg-red-50 border border-red-200 text-xs text-red-700">
+                {error}
+              </div>
+            )}
+
+            <button
+              type="submit"
+              disabled={submitting || otpCode.length !== 6}
+              className="w-full btn-solid py-3 text-sm font-medium disabled:opacity-60"
+            >
+              {submitting ? 'Updating password...' : 'Reset Password & Sign In'}
+            </button>
+
+            <div className="flex items-center justify-between text-xs text-iceMuted pt-1">
+              <button
+                type="button"
+                onClick={() => {
+                  setResetStage('request');
+                  setError(null);
+                }}
+                className="hover:text-[#111318] font-medium"
+              >
+                &larr; Change email
+              </button>
+              <button
+                type="button"
+                onClick={() => void onResend()}
+                disabled={cooldown > 0}
+                className="font-semibold text-[#111318] hover:underline disabled:text-iceMuted disabled:cursor-not-allowed"
+              >
+                {cooldown > 0 ? `Resend OTP (${cooldown}s)` : 'Resend OTP'}
+              </button>
+            </div>
+          </form>
         ) : (
           <>
             <form onSubmit={onSubmit} className="space-y-4">
@@ -213,9 +407,23 @@ export function AuthPage({ mode }: AuthPageProps) {
               </div>
 
               <div className="space-y-1.5">
-                <label htmlFor="auth-password" className="block text-xs font-medium text-iceText">
-                  Password
-                </label>
+                <div className="flex items-center justify-between gap-2">
+                  <label htmlFor="auth-password" className="block text-xs font-medium text-iceText">
+                    Password
+                  </label>
+                  {!isSignup && (
+                    <button
+                      type="button"
+                      onClick={() => {
+                        setError(null);
+                        setResetStage('request');
+                      }}
+                      className="text-xs font-medium text-[#4A505C] hover:text-[#111318] transition-colors"
+                    >
+                      Forgot password?
+                    </button>
+                  )}
+                </div>
                 <input
                   id="auth-password"
                   type="password"

@@ -57,9 +57,15 @@ def send_otp_email(to_email: str, code: str, purpose: str) -> None:
     password = os.getenv("PROMPTSAFE_SMTP_PASS", "").strip()
     from_addr = os.getenv("PROMPTSAFE_SMTP_FROM", user).strip() or user
 
-    action_label = "create your PromptSafe account" if purpose == "signup" else "sign in to PromptSafe"
+    action_map = {
+        "signup": "create your PromptSafe account",
+        "login": "sign in to PromptSafe",
+        "reset": "reset your PromptSafe password",
+    }
+    action_label = action_map.get(purpose, "verify your PromptSafe account")
+    subject_prefix = "Password Reset OTP" if purpose == "reset" else "Your PromptSafe OTP Code"
     msg = EmailMessage()
-    msg["Subject"] = f"Your PromptSafe OTP Code: {code}"
+    msg["Subject"] = f"{subject_prefix}: {code}"
     msg["From"] = f"PromptSafe <{from_addr}>"
     msg["To"] = to_email
     msg.set_content(
@@ -207,7 +213,7 @@ def issue_login_otp(email: str, password: str) -> tuple[dict, str]:
 
 def resend_otp_code(email: str, purpose: str) -> str:
     clean_email = email.strip().lower()
-    if purpose not in ("signup", "login"):
+    if purpose not in ("signup", "login", "reset"):
         raise ValueError("Invalid OTP purpose.")
     with connect_db(settings.state_db_path) as conn:
         last = conn.execute(
@@ -265,6 +271,59 @@ def verify_otp_and_complete(email: str, purpose: str, code: str) -> tuple[dict, 
             user_row = conn.execute("SELECT * FROM auth_users WHERE email = ?", (clean_email,)).fetchone()
             if user_row is None:
                 raise PermissionError("User account not found.")
+
+    user = _row_to_user(user_row)
+    return user, create_token(user)
+
+
+def issue_password_reset_otp(email: str) -> str:
+    clean_email = email.strip().lower()
+    if "@" not in clean_email or "." not in clean_email.split("@")[-1]:
+        raise ValueError("Please enter a valid email address.")
+    with connect_db(settings.state_db_path) as conn:
+        row = conn.execute("SELECT id FROM auth_users WHERE email = ?", (clean_email,)).fetchone()
+    if row is None:
+        raise LookupError("No account found with this email address.")
+    _, code = _create_otp_record(clean_email, "reset", None)
+    return code
+
+
+def verify_reset_otp_and_update_password(email: str, code: str, new_password: str) -> tuple[dict, str]:
+    clean_email = email.strip().lower()
+    clean_code = code.strip()
+    if not clean_code.isdigit() or len(clean_code) != 6:
+        raise ValueError("Please enter the 6-digit OTP code.")
+    if len(new_password) < 6:
+        raise ValueError("New password must be at least 6 characters long.")
+
+    with connect_db(settings.state_db_path) as conn:
+        row = conn.execute(
+            "SELECT * FROM auth_otps WHERE email = ? AND purpose = 'reset' AND used = 0 ORDER BY id DESC LIMIT 1",
+            (clean_email,),
+        ).fetchone()
+        if row is None:
+            raise PermissionError("No active password reset OTP found. Please request a new code.")
+        if int(row["expires_at"]) < int(time.time()):
+            conn.execute("UPDATE auth_otps SET used = 1 WHERE id = ?", (int(row["id"]),))
+            raise PermissionError("OTP code has expired. Please request a new code.")
+        if int(row["attempts"]) >= _OTP_MAX_ATTEMPTS:
+            conn.execute("UPDATE auth_otps SET used = 1 WHERE id = ?", (int(row["id"]),))
+            raise PermissionError("Too many invalid attempts. Please request a new code.")
+
+        computed, _ = hash_password(clean_code, salt=row["salt"])
+        if not hmac.compare_digest(computed, row["otp_hash"]):
+            conn.execute("UPDATE auth_otps SET attempts = attempts + 1 WHERE id = ?", (int(row["id"]),))
+            raise PermissionError("Invalid OTP code. Please try again.")
+
+        conn.execute("UPDATE auth_otps SET used = 1 WHERE id = ?", (int(row["id"]),))
+        pw_hash, pw_salt = hash_password(new_password)
+        conn.execute(
+            "UPDATE auth_users SET password_hash = ?, salt = ? WHERE email = ?",
+            (pw_hash, pw_salt, clean_email),
+        )
+        user_row = conn.execute("SELECT * FROM auth_users WHERE email = ?", (clean_email,)).fetchone()
+        if user_row is None:
+            raise LookupError("User account not found.")
 
     user = _row_to_user(user_row)
     return user, create_token(user)

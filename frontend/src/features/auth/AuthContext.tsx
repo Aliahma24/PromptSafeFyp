@@ -9,10 +9,12 @@ export interface AuthUser {
   created_at: string;
 }
 
+export type OtpPurpose = 'login' | 'signup' | 'reset';
+
 export interface AuthActionResult {
   otpRequired: boolean;
   email?: string;
-  purpose?: 'login' | 'signup';
+  purpose?: OtpPurpose;
   message?: string;
 }
 
@@ -24,7 +26,9 @@ interface AuthContextValue {
   login: (email: string, password: string) => Promise<AuthActionResult>;
   register: (fullName: string, email: string, password: string) => Promise<AuthActionResult>;
   verifyOtp: (email: string, purpose: 'login' | 'signup', code: string) => Promise<void>;
-  resendOtp: (email: string, purpose: 'login' | 'signup') => Promise<string>;
+  resendOtp: (email: string, purpose: OtpPurpose) => Promise<string>;
+  requestPasswordReset: (email: string) => Promise<string>;
+  resetPassword: (email: string, code: string, newPassword: string) => Promise<void>;
   logout: () => void;
 }
 
@@ -225,7 +229,7 @@ export function AuthProvider({
     [persist],
   );
 
-  const resendOtp = useCallback(async (email: string, purpose: 'login' | 'signup') => {
+  const resendOtp = useCallback(async (email: string, purpose: OtpPurpose) => {
     const base = env.apiBaseUrl.replace(/\/+$/, '');
     const res = await fetch(`${base}/api/auth/resend-otp`, {
       method: 'POST',
@@ -239,6 +243,66 @@ export function AuthProvider({
     return (data.message as string) || 'A new OTP code has been sent.';
   }, []);
 
+  const requestPasswordReset = useCallback(async (email: string) => {
+    const cleanEmail = email.trim().toLowerCase();
+    if (!cleanEmail.includes('@') || !cleanEmail.includes('.')) {
+      throw new Error('Please enter a valid email address.');
+    }
+    if (env.useMocks) {
+      return `Mock reset OTP sent to ${cleanEmail}.`;
+    }
+    const base = env.apiBaseUrl.replace(/\/+$/, '');
+    const res = await fetch(`${base}/api/auth/forgot-password`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ email: cleanEmail }),
+    });
+    const data = await res.json().catch(() => ({}));
+    if (!res.ok) {
+      throw new Error(data?.detail || 'Could not send password reset OTP.');
+    }
+    return (data.message as string) || `Password reset OTP sent to ${cleanEmail}.`;
+  }, []);
+
+  const resetPassword = useCallback(
+    async (email: string, code: string, newPassword: string) => {
+      const cleanEmail = email.trim().toLowerCase();
+      const cleanCode = code.trim();
+      if (!/^\d{6}$/.test(cleanCode)) {
+        throw new Error('Please enter the 6-digit OTP code.');
+      }
+      if (newPassword.length < 6) {
+        throw new Error('New password must be at least 6 characters.');
+      }
+      if (env.useMocks) {
+        const list = JSON.parse(localStorage.getItem(MOCK_USERS_KEY) || '[]') as Array<
+          AuthUser & { password: string }
+        >;
+        const idx = list.findIndex((u) => u.email === cleanEmail);
+        if (idx === -1) {
+          throw new Error('No account found with this email address.');
+        }
+        list[idx] = { ...list[idx], password: newPassword };
+        localStorage.setItem(MOCK_USERS_KEY, JSON.stringify(list));
+        const { password: _pw, ...safeUser } = list[idx];
+        persist(safeUser, `mock-${list[idx].id}`);
+        return;
+      }
+      const base = env.apiBaseUrl.replace(/\/+$/, '');
+      const res = await fetch(`${base}/api/auth/reset-password`, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ email: cleanEmail, code: cleanCode, new_password: newPassword }),
+      });
+      const data = await res.json().catch(() => ({}));
+      if (!res.ok) {
+        throw new Error(data?.detail || 'Could not reset password.');
+      }
+      persist(data.user as AuthUser, data.token as string);
+    },
+    [persist],
+  );
+
   return (
     <AuthContext.Provider
       value={{
@@ -250,6 +314,8 @@ export function AuthProvider({
         register,
         verifyOtp,
         resendOtp,
+        requestPasswordReset,
+        resetPassword,
         logout,
       }}
     >

@@ -15,12 +15,14 @@ from .auth import (
     authenticate_user,
     get_user_by_id,
     issue_login_otp,
+    issue_password_reset_otp,
     issue_signup_otp,
     register_user,
     resend_otp_code,
     send_otp_email,
     smtp_configured,
     verify_otp_and_complete,
+    verify_reset_otp_and_update_password,
     verify_token,
 )
 from .classifier.predictor import predictor
@@ -39,9 +41,11 @@ from .schemas import (
     ApprovalActionResultDto,
     ApprovalDto,
     AuditDto,
+    AuthForgotPasswordDto,
     AuthLoginDto,
     AuthRegisterDto,
     AuthResendOtpDto,
+    AuthResetPasswordDto,
     AuthResponseDto,
     AuthUserDto,
     AuthVerifyOtpDto,
@@ -214,6 +218,47 @@ def auth_resend_otp(payload: AuthResendOtpDto) -> dict:
     except Exception as exc:
         raise HTTPException(status_code=502, detail=f"Failed to resend OTP email: {exc}") from exc
     return {"status": "sent", "message": f"New OTP sent to {payload.email.strip().lower()}."}
+
+
+@app.post("/api/auth/forgot-password", response_model=AuthResponseDto)
+def auth_forgot_password(payload: AuthForgotPasswordDto) -> AuthResponseDto:
+    if not smtp_configured():
+        raise HTTPException(status_code=400, detail="Email OTP is not configured on this server.")
+    clean_email = payload.email.strip().lower()
+    try:
+        code = issue_password_reset_otp(clean_email)
+        send_otp_email(clean_email, code, "reset")
+    except ValueError as exc:
+        raise HTTPException(status_code=400, detail=str(exc)) from exc
+    except LookupError as exc:
+        raise HTTPException(status_code=404, detail=str(exc)) from exc
+    except Exception as exc:
+        raise HTTPException(status_code=502, detail=f"Failed to send reset OTP email: {exc}") from exc
+    return AuthResponseDto(
+        otp_required=True,
+        email=clean_email,
+        purpose="reset",
+        message=f"Password reset OTP sent to {clean_email}.",
+    )
+
+
+@app.post("/api/auth/reset-password", response_model=AuthResponseDto)
+def auth_reset_password(payload: AuthResetPasswordDto) -> AuthResponseDto:
+    try:
+        user, token = verify_reset_otp_and_update_password(
+            payload.email,
+            payload.code,
+            payload.new_password,
+        )
+    except ValueError as exc:
+        raise HTTPException(status_code=400, detail=str(exc)) from exc
+    except LookupError as exc:
+        raise HTTPException(status_code=404, detail=str(exc)) from exc
+    except PermissionError as exc:
+        raise HTTPException(status_code=401, detail=str(exc)) from exc
+
+    append_audit("PromptSafe", f"Password reset (OTP verified): {user['email']}", "Allowed")
+    return AuthResponseDto(token=token, user=AuthUserDto(**user), otp_required=False)
 
 
 @app.get("/api/auth/me", response_model=AuthUserDto)
