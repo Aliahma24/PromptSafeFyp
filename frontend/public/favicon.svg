@@ -1,34 +1,58 @@
-<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 32 32" fill="none">
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 128 128" fill="none">
+  <rect width="128" height="128" rx="28" fill="#111318" />
   <defs>
-    <clipPath id="psStarClip">
-      <path d="M14.3 4.4C15.1 2.2 16.9 2.2 17.7 4.4C19.2 8.7 20.1 11.9 21.6 13.4C23.1 14.9 25.3 15.1 27.6 14.3C29.8 15.1 29.8 16.9 27.6 17.7C23.3 19.2 20.1 20.1 18.6 21.6C17.1 23.1 16.9 25.3 17.7 27.6C16.9 29.8 15.1 29.8 14.3 27.6C12.8 23.3 11.9 20.1 10.4 18.6C8.9 17.1 6.7 16.9 4.4 17.7C2.2 16.9 2.2 15.1 4.4 14.3C8.7 12.8 11.9 11.9 13.4 10.4C14.9 8.9 15.1 6.7 14.3 4.4Z"/>
-    </clipPath>
-    <radialGradient id="gRed" cx="21" cy="7" r="14" gradientUnits="userSpaceOnUse">
-      <stop offset="0%" stop-color="#FA4D3D" stop-opacity="1"/>
-      <stop offset="58%" stop-color="#F96332" stop-opacity="0.65"/>
-      <stop offset="100%" stop-color="#FA4D3D" stop-opacity="0"/>
-    </radialGradient>
-    <radialGradient id="gYellow" cx="13" cy="5" r="12" gradientUnits="userSpaceOnUse">
-      <stop offset="0%" stop-color="#FACC15" stop-opacity="0.98"/>
-      <stop offset="55%" stop-color="#FBBC05" stop-opacity="0.55"/>
-      <stop offset="100%" stop-color="#FBBC05" stop-opacity="0"/>
-    </radialGradient>
-    <radialGradient id="gGreen" cx="6" cy="16" r="13.5" gradientUnits="userSpaceOnUse">
-      <stop offset="0%" stop-color="#34A853" stop-opacity="0.98"/>
-      <stop offset="55%" stop-color="#4ADE80" stop-opacity="0.6"/>
-      <stop offset="100%" stop-color="#34A853" stop-opacity="0"/>
-    </radialGradient>
-    <radialGradient id="gBlue" cx="19" cy="24" r="17" gradientUnits="userSpaceOnUse">
-      <stop offset="0%" stop-color="#2563EB" stop-opacity="1"/>
-      <stop offset="65%" stop-color="#4285F4" stop-opacity="0.82"/>
-      <stop offset="100%" stop-color="#60A5FA" stop-opacity="0"/>
-    </radialGradient>
+    <mask id="psm-fav-mask">
+      <rect width="128" height="128" fill="black" />
+      <g
+        transform="translate(0, 14)"
+        fill="none"
+        stroke-linecap="butt"
+        stroke-linejoin="round"
+      >
+        <!-- Base layer: P upper arch, U bottom bowl, M right arch -->
+        <path
+          d="M 17.5 56 V 33 A 15.5 15.5 0 0 1 48.5 33"
+          stroke="white"
+          stroke-width="10.5"
+        />
+        <path
+          d="M 48.5 46 V 67 A 15.5 15.5 0 0 0 79.5 67"
+          stroke="white"
+          stroke-width="10.5"
+        />
+        <path
+          d="M 79.5 53 V 33 A 15.5 15.5 0 0 1 110.5 33 V 87.75"
+          stroke="white"
+          stroke-width="10.5"
+        />
+
+        <!-- Mid weave: P lower flowing waist -->
+        <path
+          d="M 17.5 69 C 17.5 56, 25 49, 34.5 49 C 41.5 49, 46 47.5, 50.5 42"
+          stroke="black"
+          stroke-width="16.9"
+          stroke-linecap="round"
+        />
+        <path
+          d="M 17.5 87.75 V 69 C 17.5 56, 25 49, 34.5 49 C 41.5 49, 46 47.5, 50.5 42"
+          stroke="white"
+          stroke-width="10.5"
+        />
+
+        <!-- Top weave: S centerpiece ribbon -->
+        <path
+          d="M 55 19 A 15.5 15.5 0 0 0 48.5 33 C 48.5 48, 79.5 51, 79.5 67"
+          stroke="black"
+          stroke-width="16.9"
+          stroke-linecap="butt"
+        />
+        <path
+          d="M 79.5 33 A 15.5 15.5 0 0 0 48.5 33 C 48.5 48, 79.5 51, 79.5 67"
+          stroke="white"
+          stroke-width="10.5"
+        />
+      </g>
+    </mask>
   </defs>
-  <g clip-path="url(#psStarClip)">
-    <rect x="0" y="0" width="32" height="32" fill="#3B82F6"/>
-    <rect x="0" y="0" width="32" height="32" fill="url(#gGreen)"/>
-    <rect x="0" y="0" width="32" height="32" fill="url(#gRed)"/>
-    <rect x="0" y="0" width="32" height="32" fill="url(#gYellow)"/>
-    <rect x="0" y="0" width="32" height="32" fill="url(#gBlue)"/>
-  </g>
+  <rect width="128" height="128" fill="#FFFFFF" mask="url(#psm-fav-mask)" />
 </svg>

@@ -99,7 +99,7 @@ export function AuthPage({ mode }: AuthPageProps) {
       <div className="w-full max-w-md rounded-3xl bg-white border border-midnightBorder shadow-xl p-7 sm:p-9 space-y-6">
         <div className="text-center space-y-2.5">
           <div className="inline-flex items-center justify-center w-12 h-12 rounded-2xl bg-midnightPanel border border-midnightBorder mx-auto">
-            <PromptSafeLogoMark className="w-7 h-7" />
+            <PromptSafeLogoMark className="w-8 h-6 text-[#111318]" />
           </div>
           <h1 className="text-2xl font-medium tracking-[-0.025em] text-[#111318]">
             {otpStep

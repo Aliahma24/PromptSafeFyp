@@ -94,7 +94,7 @@ export function HomePage() {
 
         <div className="relative z-10 max-w-4xl mx-auto text-center space-y-6 sm:space-y-7">
           <div className="inline-flex items-center gap-2.5 px-3.5 py-1.5 rounded-full bg-white/90 border border-[#E8EAED] shadow-sm text-[13px] font-medium text-[#111318]">
-            <PromptSafeLogoMark className="w-4 h-4" />
+            <PromptSafeLogoMark className="w-5 h-4 text-[#111318]" />
             <span>Pre-Execution Safety Layer &middot; Remote MCP</span>
           </div>
 

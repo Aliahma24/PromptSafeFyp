@@ -23,51 +23,68 @@ const workspaceLinks = [
   { to: '/activity', label: 'Activity Log' },
 ];
 
-export function PromptSafeLogoMark({ className = 'w-6 h-6' }: { className?: string }) {
+export function PromptSafeLogoMark({ className = 'w-8 h-6' }: { className?: string }) {
   const uid = useId().replace(/:/g, '');
-  const clipId = `ps-star-clip-${uid}`;
-  const gRed = `ps-red-${uid}`;
-  const gYellow = `ps-yellow-${uid}`;
-  const gGreen = `ps-green-${uid}`;
-  const gBlue = `ps-blue-${uid}`;
-
-  const starPath =
-    'M14.3 4.4C15.1 2.2 16.9 2.2 17.7 4.4C19.2 8.7 20.1 11.9 21.6 13.4C23.1 14.9 25.3 15.1 27.6 14.3C29.8 15.1 29.8 16.9 27.6 17.7C23.3 19.2 20.1 20.1 18.6 21.6C17.1 23.1 16.9 25.3 17.7 27.6C16.9 29.8 15.1 29.8 14.3 27.6C12.8 23.3 11.9 20.1 10.4 18.6C8.9 17.1 6.7 16.9 4.4 17.7C2.2 16.9 2.2 15.1 4.4 14.3C8.7 12.8 11.9 11.9 13.4 10.4C14.9 8.9 15.1 6.7 14.3 4.4Z';
+  const maskId = `psm-logo-mask-${uid}`;
 
   return (
-    <svg className={className} viewBox="0 0 32 32" fill="none" aria-hidden="true">
+    <svg
+      className={className}
+      viewBox="0 0 128 100"
+      fill="none"
+      aria-hidden="true"
+      preserveAspectRatio="xMidYMid meet"
+    >
       <defs>
-        <clipPath id={clipId}>
-          <path d={starPath} />
-        </clipPath>
-        <radialGradient id={gRed} cx="21" cy="7" r="14" gradientUnits="userSpaceOnUse">
-          <stop offset="0%" stopColor="#FA4D3D" stopOpacity="1" />
-          <stop offset="58%" stopColor="#F96332" stopOpacity="0.65" />
-          <stop offset="100%" stopColor="#FA4D3D" stopOpacity="0" />
-        </radialGradient>
-        <radialGradient id={gYellow} cx="13" cy="5" r="12" gradientUnits="userSpaceOnUse">
-          <stop offset="0%" stopColor="#FACC15" stopOpacity="0.98" />
-          <stop offset="55%" stopColor="#FBBC05" stopOpacity="0.55" />
-          <stop offset="100%" stopColor="#FBBC05" stopOpacity="0" />
-        </radialGradient>
-        <radialGradient id={gGreen} cx="6" cy="16" r="13.5" gradientUnits="userSpaceOnUse">
-          <stop offset="0%" stopColor="#34A853" stopOpacity="0.98" />
-          <stop offset="55%" stopColor="#4ADE80" stopOpacity="0.6" />
-          <stop offset="100%" stopColor="#34A853" stopOpacity="0" />
-        </radialGradient>
-        <radialGradient id={gBlue} cx="19" cy="24" r="17" gradientUnits="userSpaceOnUse">
-          <stop offset="0%" stopColor="#2563EB" stopOpacity="1" />
-          <stop offset="65%" stopColor="#4285F4" stopOpacity="0.82" />
-          <stop offset="100%" stopColor="#60A5FA" stopOpacity="0" />
-        </radialGradient>
+        <mask id={maskId}>
+          <rect width="128" height="100" fill="black" />
+          <g fill="none" strokeLinecap="butt" strokeLinejoin="round">
+            {/* Base weave: P upper arch, U bottom bowl, M right arch */}
+            <path
+              d="M 17.5 56 V 33 A 15.5 15.5 0 0 1 48.5 33"
+              stroke="white"
+              strokeWidth="10.5"
+            />
+            <path
+              d="M 48.5 46 V 67 A 15.5 15.5 0 0 0 79.5 67"
+              stroke="white"
+              strokeWidth="10.5"
+            />
+            <path
+              d="M 79.5 53 V 33 A 15.5 15.5 0 0 1 110.5 33 V 87.75"
+              stroke="white"
+              strokeWidth="10.5"
+            />
+
+            {/* Mid weave: P lower flowing waist */}
+            <path
+              d="M 17.5 69 C 17.5 56, 25 49, 34.5 49 C 41.5 49, 46 47.5, 50.5 42"
+              stroke="black"
+              strokeWidth="16.9"
+              strokeLinecap="round"
+            />
+            <path
+              d="M 17.5 87.75 V 69 C 17.5 56, 25 49, 34.5 49 C 41.5 49, 46 47.5, 50.5 42"
+              stroke="white"
+              strokeWidth="10.5"
+            />
+
+            {/* Top weave: S centerpiece ribbon */}
+            <path
+              d="M 55 19 A 15.5 15.5 0 0 0 48.5 33 C 48.5 48, 79.5 51, 79.5 67"
+              stroke="black"
+              strokeWidth="16.9"
+              strokeLinecap="butt"
+            />
+            <path
+              d="M 79.5 33 A 15.5 15.5 0 0 0 48.5 33 C 48.5 48, 79.5 51, 79.5 67"
+              stroke="white"
+              strokeWidth="10.5"
+            />
+          </g>
+        </mask>
       </defs>
-      <g clipPath={`url(#${clipId})`}>
-        <rect x="0" y="0" width="32" height="32" fill="#3B82F6" />
-        <rect x="0" y="0" width="32" height="32" fill={`url(#${gGreen})`} />
-        <rect x="0" y="0" width="32" height="32" fill={`url(#${gRed})`} />
-        <rect x="0" y="0" width="32" height="32" fill={`url(#${gYellow})`} />
-        <rect x="0" y="0" width="32" height="32" fill={`url(#${gBlue})`} />
-      </g>
+      <rect width="128" height="100" fill="currentColor" mask={`url(#${maskId})`} />
     </svg>
   );
 }
@@ -145,7 +162,7 @@ export function AppLayout() {
               to="/"
               className="flex items-center gap-2.5 text-[16px] font-display font-bold tracking-[-0.02em] text-[#111318] shrink-0"
             >
-              <PromptSafeLogoMark className="w-6 h-6" />
+              <PromptSafeLogoMark className="w-8 h-6 text-[#111318]" />
               <span>PromptSafe</span>
             </NavLink>
 
@@ -365,7 +382,7 @@ export function AppLayout() {
       <footer className="relative z-10 border-t border-midnightBorder bg-white">
         <div className="max-w-7xl mx-auto px-4 sm:px-6 py-5 flex flex-col sm:flex-row items-center justify-between gap-2 text-xs text-iceMuted text-center sm:text-left">
           <div className="flex flex-wrap items-center justify-center sm:justify-start gap-2">
-            <PromptSafeLogoMark className="w-4 h-4 shrink-0" />
+            <PromptSafeLogoMark className="w-5 h-4 shrink-0 text-[#111318]" />
             <span>
               Developed by <strong className="font-medium text-[#111318]">Ayesha Sohail</strong>,{' '}
               <strong className="font-medium text-[#111318]">Minahil Ayaz</strong> &amp;{' '}
